@@ -173,6 +173,24 @@ fn register_rules(s) {
         assert_eq(s.tick_ms, 117, "three milliseconds quicker")
         assert_false(on_body(s, s.food), "the new food is elsewhere")
         assert_true(s.food.x != 6 or s.food.y != 5, "not on the cell just eaten")
+        // The best comes in from the host (it owns the file) and the game only
+        // reports it: a meal past it is a record, a meal short of it is not.
+        let fresh = game({"w": 6, "h": 6, "seed": 1, "best": 0})
+        fresh.food = at(4, 3)
+        let run = update(fresh, "", 0)
+        assert_eq(run.score, 10, "ten points")
+        assert_eq(run.best, 10, "which is the new best")
+        assert_true(run.record, "so the game marks it a record")
+        // The same game, now played against a better score: the fields are the
+        // only input the comparison has, so this needs no second board.
+        run.score = 0
+        run.best = 20
+        run.record = false
+        run.food = at(run.body[0].x + 1, run.body[0].y)
+        let low = update(run, "", 0)
+        assert_eq(low.score, 10, "one meal")
+        assert_eq(low.best, 20, "leaves the best alone")
+        assert_false(low.record, "and is no record")
     })
 
     suite_test(s, "the speed-up stops at 45ms", || {
@@ -404,9 +422,15 @@ fn register_screens(s) {
         assert_eq(dead.status, "over", "the game is over, not gone")
         assert_contains(board_text(dead), "OVER", "the box says so")
         assert_contains(board_text(dead), "Enter", "and offers another game")
-        let panel = over_layout(20, 12, "hit the wall at 7")
+        let panel = over_layout(20, 12, "hit the wall at 7", 120, false)
         assert_eq(panel.entries[2], "hit the wall", "the cause, without the step count")
+        assert_eq(panel.entries[3], "best 120", "and the score to beat")
         assert_eq(panel.pad, 1, "padded on a roomy board")
+        let record = over_layout(20, 12, "hit the wall at 7", 120, true)
+        assert_eq(record.entries[3], "new best 120", "a record says so")
+        let unset = over_layout(20, 12, "hit the wall at 7", 0, false)
+        assert_eq(len(unset.entries), 5, "no best line before anyone has scored")
+        assert_eq(unset.entries[3], "Enter again", "the keys move up instead")
         let idle = update(dead, "up", 0)
         assert_eq(idle.status, "over", "a direction key does not revive it")
         assert_eq(idle.steps, dead.steps, "and nothing moves")

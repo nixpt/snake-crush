@@ -1,14 +1,14 @@
 [capsule]
 name        = "snake-app"
 version     = "0.1.0"
-description = "The snake table: --auto plays the AI with an animated diff-rendered board, --steps takes one move per line, --plain for pipes, --seed and --size for reproductions."
+description = "The snake table: --auto plays the AI with an animated diff-rendered board, --steps takes one key per line, --plain for pipes, --seed and --size for reproductions, --scores keeps the best score in a file."
 entry       = "main.crush"
 language    = "crush"
 category    = "game"
 
 [capabilities]
 required = []
-optional = ["io.write", "io.read_line", "time.now_ms", "time.sleep"]
+optional = ["io.write", "io.read_line", "time.now_ms", "time.sleep", "fs.exists", "fs.read", "fs.write"]
 
 [[dependencies]]
 name = "snake"

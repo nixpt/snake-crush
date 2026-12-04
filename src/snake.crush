@@ -10,7 +10,7 @@
 //   {"w","h","wrap","body":[{"x","y"},…head first],"dir","want",
 //    "food","score","alive","status","eat","steps","r","seed","games",
 //    "tick_ms","start_tick_ms","plain","quiet","last_frame","first_frame",
-//    "message"}
+//    "message","best","record"}
 //
 // update(state, action, dt) takes an action name ("up", "left", …) or "" and
 // always makes one move. In an AI game the action is "", and the snake picks
@@ -119,6 +119,13 @@ pub fn new_game(opts) {
     if has_key(opts, "start") {
         start = opts.start
     }
+    // The score to beat, from whoever keeps the high-score file. The game only
+    // reports it: reading and writing the file is the host's business, which is
+    // what keeps this file free of capabilities.
+    let best = 0
+    if has_key(opts, "best") {
+        best = opts.best
+    }
     // An AI game has nobody to press a key, so only a player's game can wait.
     let status = "playing"
     if start and not auto {
@@ -127,7 +134,7 @@ pub fn new_game(opts) {
     let mid_y = h / 2
     let mid_x = w / 2
     let body = [cell(mid_x, mid_y), cell(mid_x - 1, mid_y), cell(mid_x - 2, mid_y)]
-    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "status": status, "eat": 0, "steps": 0, "r": stream(seed), "seed": seed, "games": 0, "tick_ms": tick_ms, "start_tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": ""}
+    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "status": status, "best": best, "record": false, "eat": 0, "steps": 0, "r": stream(seed), "seed": seed, "games": 0, "tick_ms": tick_ms, "start_tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": ""}
     place_food(state)
     return state
 }
@@ -282,7 +289,7 @@ fn die(state, message) {
 // next draw is still a diff.
 pub fn restart(state) {
     let seed = state.seed + state.games + 1
-    let next = new_game({"w": state.w, "h": state.h, "wrap": state.wrap, "seed": seed, "tick_ms": state.start_tick_ms, "plain": state.plain, "quiet": state.quiet, "auto": state.auto})
+    let next = new_game({"w": state.w, "h": state.h, "wrap": state.wrap, "seed": seed, "tick_ms": state.start_tick_ms, "plain": state.plain, "quiet": state.quiet, "auto": state.auto, "best": state.best})
     next.games = state.games + 1
     next.last_frame = state.last_frame
     return next
@@ -389,6 +396,10 @@ pub fn update(state, action, dt) {
     if ate {
         state.score = state.score + 10
         state.eat = state.eat + 1
+        if state.score > state.best {
+            state.best = state.score
+            state.record = true
+        }
         state.tick_ms = state.tick_ms - 3
         if state.tick_ms < 45 {
             state.tick_ms = 45
@@ -486,20 +497,45 @@ fn short_cause(message) {
     return "full board"
 }
 
-// The game-over screen: the title, why it ended where there is room, and the
-// way to another game.
-pub fn over_layout(w, h, message) {
+// The best score as the box says it, or "" when nobody has beaten zero yet.
+fn best_line(best, record) {
+    if best <= 0 {
+        return ""
+    }
+    if record {
+        return "new best " + conv.to_str(best)
+    }
+    return "best " + conv.to_str(best)
+}
+
+// The game-over screen: the title, why it ended, the best score and the way to
+// another game — each dropped from the bottom of that list as the board shrinks.
+pub fn over_layout(w, h, message, best, record) {
     let cause = cause_of(message)
     let word = short_cause(message)
+    let note = best_line(best, record)
     let menus = []
-    let wide = ["GAME OVER", "", cause, "Enter again", "q quit"]
-    let mid = ["GAME OVER", cause, "Enter again"]
-    let short = ["GAME OVER", "Enter again"]
+    let wide = ["GAME OVER", "", cause]
+    if note != "" {
+        wide.push(note)
+    }
+    wide.push("Enter again")
+    wide.push("q quit")
+    menus.push(wide)
+    let mid = ["GAME OVER", cause]
+    if note != "" {
+        mid.push(note)
+    }
+    mid.push("Enter again")
+    menus.push(mid)
+    let short = ["GAME OVER"]
+    if note != "" {
+        short.push(note)
+    }
+    short.push("Enter again")
+    menus.push(short)
     let wordy = ["OVER", word, "Enter"]
     let small = ["OVER", "Enter"]
-    menus.push(wide)
-    menus.push(mid)
-    menus.push(short)
     menus.push(wordy)
     menus.push(small)
     return panel_layout(w, h, menus)
@@ -580,7 +616,7 @@ fn board_buffer(state) {
     } else if state.status == "paused" {
         draw_panel(frame, state, pause_layout(state.w, state.h))
     } else if state.status == "over" {
-        draw_panel(frame, state, over_layout(state.w, state.h, state.message))
+        draw_panel(frame, state, over_layout(state.w, state.h, state.message, state.best, state.record))
     }
     return frame
 }

@@ -36,13 +36,14 @@ argument, input is a string, frames are strings, and `crush-run caps` proves it
 | `quiet` | `false` | `draw` returns `""` (a host that wants silent runs) |
 | `auto` | `false` | an empty action lets the AI choose (see `update`) |
 | `start` | `false` | a player's game opens on a start screen and waits for a key |
+| `best` | `0` | the score to beat, from the host that keeps the high-score file |
 
 The state is a plain map: `w`, `h`, `wrap`, `auto`, `body` (head first, a list
 of `{x, y}`), `dir`, `want`, `food`, `score`, `alive`, `status`, `eat`, `steps`,
 `r` (the rng stream), `seed`, `games`, `tick_ms`, `start_tick_ms`, `plain`,
-`quiet`, `first_frame`, `last_frame` (the buffer the diff is taken against) and
-`message`. `status` is `"ready"`, `"playing"`, `"paused"` or `"over"`.
-Writing to it is how a test puts the food somewhere specific.
+`quiet`, `first_frame`, `last_frame` (the buffer the diff is taken against),
+`message`, `best` and `record`. `status` is `"ready"`, `"playing"`, `"paused"`
+or `"over"`. Writing to it is how a test puts the food somewhere specific.
 
 The snake starts three cells long in the middle, heading right. The food lands
 on a free cell picked by the seeded stream, so a seed reproduces a whole game.
@@ -90,9 +91,9 @@ The frame the runner writes. In `plain` mode it is `board_text`; otherwise it is
 an unchanged board writes `""`. Named `draw` because screen exports a `render`
 of its own.
 
-### `pause_layout(w, h)` → `{entries, pad, framed}`
+### `start_layout(w, h)`, `pause_layout(w, h)`, `over_layout(w, h, message, best, record)`
 
-The panel a waiting screen draws, as `{entries, pad, framed}`: the lines,
+Each returns the panel a waiting screen draws, as `{entries, pad, framed}`: the lines,
 whether they are padded inside the frame, and whether there is a frame. They
 are plain functions, so a host can see what a screen will say without drawing
 one, and each picks the biggest shape the board holds rather than clipping it.
@@ -111,6 +112,7 @@ whole. Every row ends with a newline, which also means a plain frame flushes.
 
 ```sh
 snake-app --steps                     # a key per line: Enter starts, w/a/s/d move, q quits
+snake-app --steps --scores snake-best # the same, keeping the best score in a file
 snake-app --auto 300 --seed 7         # the AI plays 300 moves, animated
 snake-app --auto 300 --plain --fast   # the same, no escapes, no sleeping
 snake-app --size 10x10 --wrap --seed 3
@@ -126,6 +128,7 @@ snake-app --size 10x10 --wrap --seed 3
 | `--wrap` | walls wrap |
 | `--plain` | no escapes at all, for pipes and tests |
 | `--fast` | no sleeping: one move per frame, no clock |
+| `--scores PATH` | keep the best score in this file (one integer; needs `--fs` at run time) |
 
 The app runs the game through the gameloop runner: it enters the alternate
 screen, writes one diff per frame, and restores the screen and the cursor when
@@ -162,6 +165,11 @@ twelve cells a board gets a one-word cause or just the title.
 A steps run reads before it draws, so the app asks the runner for
 `draw_first`: the start screen is on the board before the first key arrives.
 
+The game-over box also carries the best score — `best 120`, or `new best 120`
+when this game beat it — and drops that line before the title when the board is
+too narrow for it. That number comes from the state, not from the file: the game
+never opens a file (see "High scores").
+
 With `--steps` the input is a line, so these screens are driven by typing the
 key names (`enter`, `w`, `p`, `r`, `q`); the key names are the ones a real key
 source will hand over unchanged (crush-ast#636).
@@ -169,7 +177,30 @@ source will hand over unchanged (crush-ast#636).
 Run it with `crush-run run --time -L src -L ../screen-crush/src … app/main.crush -- --auto …`:
 the app declares `io.write`, `io.read_line`, `time.now_ms` and `time.sleep` as
 optional capabilities (the runner's default hooks name the clock and the sleep),
-so `--time` grants them at run time.
+so `--time` grants them at run time. The score file makes the app declare
+`fs.exists`, `fs.read` and `fs.write` too, and a run is refused before it runs
+without them: add `--fs --fs-root <dir>` (score paths resolve inside that root;
+without `--scores` nothing is written). The game library itself is unaffected —
+it never names a filesystem capability.
+
+## High scores
+
+The game library reports the best score but never stores it: `new_game` takes
+`"best"` (the score to beat, `0` by default), and every meal that takes the
+score past it sets `state.best` and `state.record`, so the game-over box can
+say `new best 120`. Nothing in `src/snake.crush` opens a file, which is what
+keeps `crush-run caps` reporting `needs no grants`.
+
+The app owns the file. `--scores PATH` reads one integer from it before the
+game (a missing file, a directory or junk means `0`) and writes the best back
+when the table closes; the file the app writes is always the higher of the two,
+so an existing score is never lowered. AI games (`--auto`) neither read nor
+write it. Two runs against the same file:
+
+```sh
+printf '120\n' > best
+snake-app --steps --plain --scores best --size 20x12   # the box shows best 120
+```
 
 ## What this is not
 
@@ -191,10 +222,11 @@ so `--time` grants them at run time.
   cycle or flood-fill planning.
 - **With `--wrap` the AI ignores the shortcut**: its search treats the edges as
   walls, so a wrapped route is never chosen even when it is shorter.
-- No high-score file, no undo, no sound, no colours beyond the eight named ones
-  screen knows, and no resize handling mid-game. The waiting screens are boxes
-  over the board, but they have no buttons: they list keys, they do not take a
-  pointer.
+- One high score, not a table: the file is a single integer, because the
+  game-over box has room for one line. No undo, no sound, no colours beyond the
+  eight named ones screen knows, and no resize handling mid-game. The waiting
+  screens are boxes over the board, but they have no buttons: they list keys,
+  they do not take a pointer.
 
 ## Crush limits this leaned on
 

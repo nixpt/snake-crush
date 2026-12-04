@@ -28,6 +28,11 @@ First release: the game itself, and an app built on the three capsules before it
   `games`; an AI game never restarts itself.
 - `start_layout`, `pause_layout` and `over_layout` expose each panel's shape for
   a board, so a host can see what a screen will say without drawing one.
+- High scores: `new_game` takes `"best"`, and a meal that beats it moves
+  `state.best` and sets `state.record`, so the game-over box says `best 120` or
+  `new best 120`. The library still opens no file; the app's `--scores PATH`
+  reads and writes one integer (missing or junk reads as `0`, the file never
+  goes down), and AI games leave the file alone.
 - Frames: `draw` writes a diff against the previous frame (or plain text, or
   nothing when quiet); `board_text` is the escape-free board with a status line
   that widens the frame rather than clipping itself.
@@ -35,7 +40,8 @@ First release: the game itself, and an app built on the three capsules before it
   repeats, `q` / `Escape` quits, `p` pauses), `--auto [MOVES]`, `--seed`,
   `--size WxH`, `--speed`, `--wrap`, `--plain` and `--fast`, run through the
   gameloop runner with the alternate screen restored on every exit; end of
-  input ends the game cleanly and a bad flag exits 2. The runner's
-  `draw_first` puts the start screen up before the first key.
+  input ends the game cleanly and a bad flag exits 2. `--scores PATH` keeps the
+  best score in a file (`fs.exists` / `fs.read` / `fs.write`, optional). The
+  runner's `draw_first` puts the start screen up before the first key.
 - Tests: 29 in the default suite (inside the default instruction quota) and a
   named stress suite for the long AI runs.

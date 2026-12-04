@@ -39,15 +39,29 @@ echo "=== 2. default suite (crush-pkg run, default quota) ==="
 
 echo ""
 echo "=== 3. the app ==="
+# The app declares the filesystem for --scores, so every run grants it. The
+# scratch root keeps the score file out of the repository.
+FS_ROOT="$(mktemp -d)"
+APP_RUN=("$CRUSH_RUN" run --time --fs --fs-root "$FS_ROOT" "${INC[@]}")
 echo "-- --steps with no input"
-"$CRUSH_RUN" run --time "${INC[@]}" "$ROOT/app/main.crush" -- --steps --plain </dev/null | tail -3
+"${APP_RUN[@]}" "$ROOT/app/main.crush" -- --steps --plain </dev/null | tail -3
 echo "-- --auto 20 --plain --fast"
-"$CRUSH_RUN" run --time "${INC[@]}" "$ROOT/app/main.crush" -- --auto 20 --plain --fast --seed 7 --size 10x10 | tail -3
+"${APP_RUN[@]}" "$ROOT/app/main.crush" -- --auto 20 --plain --fast --seed 7 --size 10x10 | tail -3
+echo "-- --steps with a high-score file"
+printf '120\n' > "$FS_ROOT/best"
+printf '\nd\nd\nd\nd\nd\nd\nd\nd\nd\nd\nq\n' | "${APP_RUN[@]}" "$ROOT/app/main.crush" -- --steps --plain --scores best --size 20x12 | tail -8
+KEPT="$(cat "$FS_ROOT/best")"
+if [ "$KEPT" != "120" ]; then
+    echo "FAIL: the high-score file should still hold 120, it holds '$KEPT'" >&2
+    exit 1
+fi
+
 echo "-- a bad flag exits 2"
 set +e
-"$CRUSH_RUN" run --time "${INC[@]}" "$ROOT/app/main.crush" -- --nope >/dev/null 2>&1
+"${APP_RUN[@]}" "$ROOT/app/main.crush" -- --nope >/dev/null 2>&1
 BAD=$?
 set -e
+rm -rf "$FS_ROOT"
 if [ "$BAD" -ne 2 ]; then
     echo "FAIL: a bad flag should exit 2, got $BAD" >&2
     exit 1
