@@ -324,11 +324,56 @@ fn register_render(s) {
     })
 }
 
+// --- menus -----------------------------------------------------------------
+
+fn register_screens(s) {
+    suite_test(s, "p opens a menu, Enter resumes and r restarts", || {
+        let g = game({"w": 8, "h": 6, "seed": 1})
+        let paused = update(g, "menu", 0)
+        assert_eq(paused.status, "paused", "the game is paused")
+        assert_eq(paused.steps, 0, "the snake did not move")
+        let menu = board_text(paused)
+        assert_contains(menu, "paused", "the menu is on screen")
+        assert_contains(menu, "Enter resume", "with a way out")
+        let resumed = update(paused, "repeat", 0)
+        assert_eq(resumed.status, "playing", "Enter resumes")
+        assert_eq(resumed.steps, 0, "without also taking a step")
+        assert_eq(update(resumed, "", 0).steps, 1, "the next move is a normal one")
+        let again = update(paused, "restart", 0)
+        assert_eq(again.status, "playing", "a fresh game")
+        assert_eq(again.steps, 0, "from the start")
+        assert_eq(len(again.body), 3, "the starting snake")
+        assert_eq(again.games, 1, "one restart so far")
+        assert_true(again.seed != g.seed, "and a new seed, so not the same food")
+        assert_eq(again.start_tick_ms, g.start_tick_ms, "same pace")
+    })
+
+    suite_test(s, "a dead game waits on its game-over screen", || {
+        let dead = moves(game({"w": 8, "h": 6, "seed": 1}), 6)
+        assert_false(dead.alive, "it hit the wall")
+        assert_eq(dead.status, "over", "the game is over, not gone")
+        assert_contains(board_text(dead), "Enter play again", "the screen offers another game")
+        let idle = update(dead, "up", 0)
+        assert_eq(idle.status, "over", "a direction key does not revive it")
+        assert_eq(idle.steps, dead.steps, "and nothing moves")
+        let again = update(dead, "repeat", 0)
+        assert_eq(again.status, "playing", "Enter starts another game")
+        assert_eq(again.steps, 0, "from the beginning")
+        assert_eq(again.score, 0, "with a clean score")
+        // An AI game has nobody to press Enter: it stays over.
+        dead.auto = true
+        let never = update(dead, "repeat", 0)
+        assert_eq(never.status, "over", "the AI does not restart itself")
+        assert_eq(never.games, 0, "no restart")
+    })
+}
+
 fn main() {
     let s = suite_new("src/snake.crush", "tests/test_snake.crush")
     register_board(s)
     register_rules(s)
     register_ai(s)
     register_render(s)
+    register_screens(s)
     suite_run(s, "text", "")
 }

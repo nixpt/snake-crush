@@ -15,6 +15,10 @@ First release: the game itself, and an app built on the three capsules before it
 - A breadth-first AI to the food with a roomier-neighbour fallback when the food
   is walled off; cells are searched as `y * w + x` in flat lists because the
   search runs on every move.
+- Screens: `p` opens a pause menu (`Enter` resumes, `r` restarts, `q` quits)
+  and a dead snake stays on a game-over screen (`Enter` plays again) instead of
+  exiting. A restart keeps the board and pace, moves the seed on, and counts
+  itself in `games`; an AI game never restarts itself.
 - Frames: `draw` writes a diff against the previous frame (or plain text, or
   nothing when quiet); `board_text` is the escape-free board with a status line
   that widens the frame rather than clipping itself.
@@ -23,5 +27,5 @@ First release: the game itself, and an app built on the three capsules before it
   `--speed`, `--wrap`, `--plain` and `--fast`, run through the gameloop runner
   with the alternate screen restored on every exit; end of input ends the game
   cleanly and a bad flag exits 2.
-- Tests: 26 in the default suite (inside the default instruction quota) and a
+- Tests: 28 in the default suite (inside the default instruction quota) and a
   named stress suite for the long AI runs.

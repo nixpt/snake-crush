@@ -37,10 +37,11 @@ argument, input is a string, frames are strings, and `crush-run caps` proves it
 | `auto` | `false` | an empty action lets the AI choose (see `update`) |
 
 The state is a plain map: `w`, `h`, `wrap`, `auto`, `body` (head first, a list
-of `{x, y}`), `dir`, `want`, `food`, `score`, `alive`, `eat`, `steps`, `r`, the
-rng stream, `tick_ms`, `plain`, `quiet`, `first_frame`, `last_frame` (the buffer
-the diff is taken against) and `message`. Writing to it is how a test puts the
-food somewhere specific.
+of `{x, y}`), `dir`, `want`, `food`, `score`, `alive`, `status`, `eat`, `steps`,
+`r` (the rng stream), `seed`, `games`, `tick_ms`, `start_tick_ms`, `plain`,
+`quiet`, `first_frame`, `last_frame` (the buffer the diff is taken against) and
+`message`. `status` is `"playing"`, `"paused"` or `"over"`. Writing to it is
+how a test puts the food somewhere specific.
 
 The snake starts three cells long in the middle, heading right. The food lands
 on a free cell picked by the seeded stream, so a seed reproduces a whole game.
@@ -53,7 +54,10 @@ One move. `action` is `"up"`, `"down"`, `"left"`, `"right"`, `"repeat"` or
 - a direction turns the snake, unless it is the reverse of where it is going;
 - `""` in an AI game (`"auto": true`) lets the AI choose; in a player's game it
   means "carry on", which is what Enter does;
-- `"repeat"` and any unknown action are the same as `""` in a player's game.
+- `"repeat"` and any unknown action are the same as `""` in a player's game;
+- `"menu"` pauses (`p`), `"restart"` starts a new game (`r`), and while paused
+  `"menu"` or `"repeat"` resumes; on the game-over screen `"repeat"` plays
+  again. An AI game never restarts itself.
 
 The step is fixed: `dt` is accepted so the game fits the gameloop's update
 contract, but a move is a move. A dead snake returns itself unchanged.
@@ -102,7 +106,7 @@ snake-app --size 10x10 --wrap --seed 3
 
 | flag | |
 |---|---|
-| `--steps` | one move per input line; `w`/`a`/`s`/`d` (and `ArrowUp` … by name), Enter repeats, `q`/`Escape` quits, `p` pauses |
+| `--steps` | one move per input line; `w`/`a`/`s`/`d` (and `ArrowUp` … by name), Enter repeats, `q`/`Escape` quits, `p` opens the menu |
 | `--auto [MOVES]` | the AI plays, default 300 moves |
 | `--seed N` | the food and the board seed (default 42) |
 | `--size WxH` | the board (default 20x12, between 6x6 and 120x60) |
@@ -119,6 +123,19 @@ app prints the final board and a one-line report. A bad flag exits 2.
 `--auto --plain` writes one board at the end instead of a frame per move, so a
 piped AI run costs a few kilobytes. `--steps --plain` writes a board per move,
 which is what the tests check.
+
+### Pause and game over
+
+`p` opens a menu (`Enter` resumes, `r` restarts, `q` quits) and a game that ends
+stays on screen with the score and the reason: `Enter` plays again, `r` also
+restarts, `q` quits. Both are the game's own state, drawn like any other frame,
+so nothing exits until the player says so — the runner never sees a special
+case for them. A restart keeps the board and the pace and moves the seed on, so
+it is a new game and not a replay of the lost one.
+
+With `--steps` the input is a line, so the menu is driven by typing the key
+names (`p`, `enter`, `r`, `q`); the key names are the ones a real key source
+will hand over unchanged (crush-ast#636).
 
 Run it with `crush-run run --time -L src -L ../screen-crush/src … app/main.crush -- --auto …`:
 the app declares `io.write`, `io.read_line`, `time.now_ms` and `time.sleep` as
@@ -145,8 +162,9 @@ so `--time` grants them at run time.
   cycle or flood-fill planning.
 - **With `--wrap` the AI ignores the shortcut**: its search treats the edges as
   walls, so a wrapped route is never chosen even when it is shorter.
-- No high-score file, no pause menu, no undo, no sound, no colours beyond the
-  eight named ones screen knows, and no resize handling mid-game.
+- No high-score file, no undo, no sound, no colours beyond the eight named ones
+  screen knows, and no resize handling mid-game. The pause and game-over screens
+  are a status line under the board, not a modal box over it.
 
 ## Crush limits this leaned on
 

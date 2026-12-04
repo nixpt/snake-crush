@@ -1,6 +1,6 @@
 // snake-app — the terminal snake, built on screen, rng, gameloop and runner.
 //
-//   snake-app --steps                  one move per line: w/a/s/d, enter goes on, q quits
+//   snake-app --steps                  one move per line: w/a/s/d, enter goes on, p pauses, q quits
 //   snake-app --auto 300 --seed 7      the AI plays 300 moves, animated
 //   snake-app --auto 300 --plain --fast   the same, no escapes, no sleeping
 //   snake-app --size 10x10 --wrap --seed 3
@@ -8,11 +8,11 @@
 // End of input leaves the table cleanly: the runner restores the screen and
 // the app prints the final board.
 import snake { new_game, update, draw, board_text }
-import gameloop { none_source }
+import gameloop { none_source, wasd, arrows, combined }
 import runner { run, line_source }
 
 fn usage() {
-    return "usage: snake-app (--steps | --auto [MOVES]) [options]\n\n  --steps          one move per input line (w/a/s/d, enter repeats)\n  --auto [MOVES]   let the AI play MOVES moves (default 300)\n  --seed N         food and board seed (default 42)\n  --size WxH       board size (default 20x12)\n  --speed MS       tick length for --auto (default 120)\n  --wrap           walls wrap instead of ending the game\n  --plain          no escapes: plain boards for pipes and tests\n  --fast           do not sleep between frames (with --auto)\n  -h, --help       this text"
+    return "usage: snake-app (--steps | --auto [MOVES]) [options]\n\n  --steps          one move per input line (w/a/s/d, enter repeats, p menu, r restart)\n  --auto [MOVES]   let the AI play MOVES moves (default 300)\n  --seed N         food and board seed (default 42)\n  --size WxH       board size (default 20x12)\n  --speed MS       tick length for --auto (default 120)\n  --wrap           walls wrap instead of ending the game\n  --plain          no escapes: plain boards for pipes and tests\n  --fast           do not sleep between frames (with --auto)\n  -h, --help       this text"
 }
 
 fn defaults() {
@@ -133,6 +133,13 @@ fn parse_args(argv) {
 
 // The game map the runner drives; the board options are folded in, since the
 // runner's init only hands the game its own option map.
+// The player's keys. The game runs its own pause and game-over screens, so `p`
+// is "menu" here instead of the runner's "pause" — the runner's pause stops the
+// frame loop, which would leave a menu that never draws.
+fn player_keys() {
+    return combined([wasd(), arrows(), {"p": "menu", "r": "restart"}])
+}
+
 fn game(board_opts) {
     return {"init": |opts| new_game(board_opts), "update": |state, action, dt| update(state, action, dt), "render": |state| draw(state)}
 }
@@ -181,7 +188,7 @@ fn main() {
         }
         report(result.state)
     } else {
-        let result = run(game(game_opts(opts, false)), {"mode": "steps", "source": line_source(), "screen": not opts.plain, "restore": not opts.plain})
+        let result = run(game(game_opts(opts, false)), {"mode": "steps", "source": line_source(), "key_map": player_keys(), "screen": not opts.plain, "restore": not opts.plain})
         report(result.state)
     }
 }
