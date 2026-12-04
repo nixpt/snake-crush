@@ -2,7 +2,7 @@
 
 A complete snake for Crush terminals, in two pieces: a **game library** that
 needs no capabilities at all (`src/snake.crush`) and a **table app** built on
-[screen](../screen-crush), [rng](../rng-crush), [gameloop](../gameloop-crush)
+[screen](https://github.com/nixpt/screen-crush), [rng](https://github.com/nixpt/rng-crush), [gameloop](https://github.com/nixpt/gameloop-crush)
 and the gameloop runner (`app/main.crush`).
 
 ```crush
@@ -16,6 +16,22 @@ io.write(draw(s))             // a frame: a diff, or plain text when "plain"
 ```sh
 ./run-tests.sh            # caps audit, default suite, app smoke runs, capsule checks
 ./run-tests.sh --stress   # the named long AI runs under a bigger quota
+```
+
+## Getting the pieces
+
+The library (`capsule.toml`) pulls screen and rng v0.1.0 from git, so a
+`[[dependencies]]` row with `git = "https://github.com/nixpt/snake-crush"` and
+`tag = "v0.1.0"` is all a game needs.
+
+The app, the launcher and `run-tests.sh` also use the gameloop runner, which
+lives in a subdirectory of gameloop-crush, and crush-pkg git dependencies
+cannot point into a subdirectory. Clone the four repositories side by side to
+run them:
+
+```sh
+for r in snake screen rng gameloop; do git clone https://github.com/nixpt/$r-crush; done
+cd snake-crush && ./run-tests.sh
 ```
 
 ## The game library — zero capabilities

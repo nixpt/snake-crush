@@ -6,3 +6,15 @@ name = "crush_test"
 url = "https://github.com/nixpt/crush-test"
 ref = "tag:v0.1.1"
 rev = "139314035b0ea648f5249daf68bb2f2f1ff2ffbb"
+
+[[git]]
+name = "rng"
+url = "https://github.com/nixpt/rng-crush"
+ref = "tag:v0.1.0"
+rev = "7de8a02526caa72f489bb85fc2af4845e997f779"
+
+[[git]]
+name = "screen"
+url = "https://github.com/nixpt/screen-crush"
+ref = "tag:v0.1.0"
+rev = "3784c9eff57e54f287f93671a25c4da1648ad73b"

@@ -15,7 +15,8 @@ path = ".."
 
 [[dependencies]]
 name = "screen"
-path = "../../screen-crush"
+git = "https://github.com/nixpt/screen-crush"
+tag = "v0.1.0"
 
 [[dependencies]]
 name = "crush_test"
