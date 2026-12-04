@@ -87,13 +87,21 @@ The frame the runner writes. In `plain` mode it is `board_text`; otherwise it is
 an unchanged board writes `""`. Named `draw` because screen exports a `render`
 of its own.
 
+### `pause_layout(w, h)` → `{entries, pad, framed}`
+
+The pause menu's shape for a board of that size: the lines, whether the panel
+is padded and whether it has a frame. It is a plain function so a host can see
+what the menu will say without drawing one; `draw_pause` picks the panel size
+and centres it from this. See "Pause and game over" for the sizes.
+
 ### `board_text(state)`
 
 The board with no escapes: a box, `@` for the head, `o` for the body, `*` for
 the food, and a status line under the box (`score`, `length`, `steps`, or
-`game over: …`). The frame is widened when the status is longer than the board,
-so a 6-wide game still shows the whole line. Every row ends with a newline,
-which also means a plain frame flushes.
+`game over: …`). A paused game draws its menu as a filled box centred over the
+board (see below). The frame is widened when the status is longer than the
+board, so a 6-wide game still shows the whole line. Every row ends with a
+newline, which also means a plain frame flushes.
 
 ## The app
 
@@ -133,6 +141,13 @@ so nothing exits until the player says so — the runner never sees a special
 case for them. A restart keeps the board and the pace and moves the seed on, so
 it is a new game and not a replay of the lost one.
 
+The menu is a filled box centred over the board, not another status line: the
+snake stays visible around it and the score line stays under the board. The
+layout follows the space: a 16x7 panel on a board of at least 16x7, a shorter
+`PAUSED` / `Enter resume` panel on a smaller one, a title and `Enter` on an
+8-wide board, and only a board narrower than eight cells loses the frame. The
+shape is picked, never clipped, so a small board still reads whole.
+
 With `--steps` the input is a line, so the menu is driven by typing the key
 names (`p`, `enter`, `r`, `q`); the key names are the ones a real key source
 will hand over unchanged (crush-ast#636).
@@ -163,8 +178,9 @@ so `--time` grants them at run time.
 - **With `--wrap` the AI ignores the shortcut**: its search treats the edges as
   walls, so a wrapped route is never chosen even when it is shorter.
 - No high-score file, no undo, no sound, no colours beyond the eight named ones
-  screen knows, and no resize handling mid-game. The pause and game-over screens
-  are a status line under the board, not a modal box over it.
+  screen knows, and no resize handling mid-game. The pause menu is a box over
+  the board, but the game-over screen is still a status line under it, and the
+  box has no buttons: it lists keys, it does not take a pointer.
 
 ## Crush limits this leaned on
 
@@ -181,8 +197,8 @@ so `--time` grants them at run time.
 
 ## Tests
 
-`tests/` is the default suite: 26 tests over the board, the rules, the seeded
-food, the AI and the frames, inside the default instruction quota. `tests/stress/`
+`tests/` is the default suite: 28 tests over the board, the rules, the seeded
+food, the AI, the frames and the menus, inside the default instruction quota. `tests/stress/`
 is the named stress suite (hundreds of AI moves on 10x10, 20x12 and wrapped
 boards); `./run-tests.sh --stress` runs it under a bigger quota. The app is
 smoke-tested by `run-tests.sh`: `--steps` on closed input, `--auto --plain

@@ -16,9 +16,11 @@ First release: the game itself, and an app built on the three capsules before it
   is walled off; cells are searched as `y * w + x` in flat lists because the
   search runs on every move.
 - Screens: `p` opens a pause menu (`Enter` resumes, `r` restarts, `q` quits)
-  and a dead snake stays on a game-over screen (`Enter` plays again) instead of
-  exiting. A restart keeps the board and pace, moves the seed on, and counts
-  itself in `games`; an AI game never restarts itself.
+  drawn as a filled box centred over the board — the layout shrinks with the
+  board instead of clipping, and only a board narrower than eight cells loses
+  the frame — and a dead snake stays on a game-over status line (`Enter` plays
+  again) instead of exiting. A restart keeps the board and pace, moves the seed
+  on, and counts itself in `games`; an AI game never restarts itself.
 - Frames: `draw` writes a diff against the previous frame (or plain text, or
   nothing when quiet); `board_text` is the escape-free board with a status line
   that widens the frame rather than clipping itself.

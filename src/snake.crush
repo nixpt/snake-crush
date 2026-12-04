@@ -19,7 +19,7 @@
 // `status` is "playing", "paused" or "over". A paused or finished game still
 // runs: it draws its menu and waits for the next action instead of exiting.
 import rng { stream, choice }
-import screen { buffer, put, text, box, render, render_diff, render_plain, fg, bold, with_style }
+import screen { buffer, put, text, fill, box, render, render_diff, render_plain, fg, bg, bold, with_style }
 
 // --- helpers ---------------------------------------------------------------
 
@@ -368,13 +368,101 @@ pub fn update(state, action, dt) {
 
 // --- rendering -------------------------------------------------------------
 
+// A count centred in `outer` cells, biased left when the difference is odd.
+fn centred(outer, inner) {
+    return (outer - inner) / 2
+}
+
+// The pause menu's layout for a board of w x h: the lines, whether they sit in
+// a frame, and whether the frame pads them. A layout the board cannot hold is
+// skipped for a smaller one, never clipped, so a small board reads whole; only
+// a board narrower than eight cells loses the frame.
+pub fn pause_layout(w, h) {
+    let entries = []
+    let pad = 1
+    let framed = true
+    if w >= 16 and h >= 7 {
+        entries.push("PAUSED")
+        entries.push("")
+        entries.push("Enter resume")
+        entries.push("r restart")
+        entries.push("q quit")
+    } else if w >= 16 and h >= 5 {
+        entries.push("PAUSED")
+        entries.push("")
+        entries.push("Enter resume")
+    } else if w >= 14 and h >= 4 {
+        entries.push("PAUSED")
+        entries.push("Enter resume")
+        pad = 0
+    } else if w >= 8 and h >= 4 {
+        entries.push("PAUSED")
+        entries.push("Enter")
+        pad = 0
+    } else {
+        entries.push("PAUSED")
+        entries.push("Enter")
+        pad = 0
+        framed = false
+    }
+    return {"entries": entries, "pad": pad, "framed": framed}
+}
+
+// The pause menu: a filled box centred over the board, so the snake does not
+// show through it.
+fn draw_pause(frame, state) {
+    let layout = pause_layout(state.w, state.h)
+    let entries = layout.entries
+    let pad = layout.pad
+    let framed = layout.framed
+    let widest = 0
+    for i in 0..len(entries) {
+        if str.len(entries[i]) > widest {
+            widest = str.len(entries[i])
+        }
+    }
+    let panel_w = widest + 2 * pad
+    let panel_h = len(entries)
+    if framed {
+        panel_w = panel_w + 2
+        panel_h = panel_h + 2
+    }
+    let left = 1 + centred(state.w, panel_w)
+    let top = 1 + centred(state.h, panel_h)
+    let body = ""
+    if framed {
+        body = with_style([bg("bright_black"), fg("bright_white")])
+        fill(frame, left, top, panel_w, panel_h, " ", body)
+        box(frame, left, top, panel_w, panel_h, with_style([bold(), fg("bright_white")]))
+    }
+    for i in 0..len(entries) {
+        let entry = entries[i]
+        let y = top + i
+        if framed {
+            y = y + 1
+        } else {
+            fill(frame, left, y, panel_w, 1, " ", "")
+        }
+        let x = left + centred(panel_w, str.len(entry))
+        if i == 0 {
+            if framed {
+                text(frame, x, y, entry, with_style([bg("bright_black"), bold(), fg("bright_yellow")]))
+            } else {
+                text(frame, x, y, entry, with_style([bold(), fg("bright_yellow")]))
+            }
+        } else {
+            text(frame, x, y, entry, body)
+        }
+    }
+    return frame
+}
+
 // The board as a buffer. The body fades from a bright head to a dim tail, the
-// food is a star, and the frame is drawn with the box-drawing border.
+// food is a star, and the frame is drawn with the box-drawing border. A paused
+// game gets the menu box on top; the status line stays a score under it.
 fn board_buffer(state) {
     let status = "score " + conv.to_str(state.score) + "   length " + conv.to_str(len(state.body)) + "   steps " + conv.to_str(state.steps)
-    if state.status == "paused" {
-        status = "paused   " + status + "   Enter resume   r restart   q quit"
-    } else if state.status == "over" {
+    if state.status == "over" {
         status = "game over: " + state.message + "   " + status + "   Enter play again   q quit"
     }
     // The status sits below the board, so a narrow board still gets room to
@@ -399,6 +487,9 @@ fn board_buffer(state) {
         put(frame, part.x + 1, part.y + 1, glyph, style)
     }
     text(frame, 1, state.h + 2, status, with_style([bold(), fg("yellow")]))
+    if state.status == "paused" {
+        draw_pause(frame, state)
+    }
     return frame
 }
 

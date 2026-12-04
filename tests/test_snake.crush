@@ -1,4 +1,4 @@
-import snake { new_game, ai_direction, update, board_text, draw }
+import snake { new_game, ai_direction, update, board_text, draw, pause_layout }
 import screen { render_plain }
 import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_false, assert_contains }
 
@@ -332,9 +332,35 @@ fn register_screens(s) {
         let paused = update(g, "menu", 0)
         assert_eq(paused.status, "paused", "the game is paused")
         assert_eq(paused.steps, 0, "the snake did not move")
+        // The menu is a box over the board, not a status line: on 8x6 the
+        // panel is 8x4 at (1, 2) and every line fits without padding.
         let menu = board_text(paused)
-        assert_contains(menu, "paused", "the menu is on screen")
-        assert_contains(menu, "Enter resume", "with a way out")
+        let rows = lines(menu)
+        assert_true(str.starts_with(rows[2], "│┌──────┐│"), "a box over the board")
+        assert_true(str.starts_with(rows[3], "││PAUSED││"), "the title inside it")
+        assert_true(str.starts_with(rows[4], "││Enter ││"), "and Enter, centred")
+        assert_true(str.starts_with(rows[5], "│└──────┘│"), "the bottom of the box")
+        assert_false(str.contains(rows[8], "paused"), "the status line is not the menu")
+        assert_contains(rows[8], "score 0", "it still shows the score")
+        // A big board gets the full menu, three cells in from the border.
+        // Rendering another board would cost more of the suite's quota than the
+        // layout is worth: the tiers are checked on their own, and the frame
+        // above is what proves the box is drawn.
+        let full = pause_layout(20, 12)
+        assert_eq(len(full.entries), 5, "the full menu")
+        assert_eq(full.entries[2], "Enter resume", "with resume on its own line")
+        assert_eq(full.entries[3], "r restart", "restart")
+        assert_eq(full.entries[4], "q quit", "and quit")
+        assert_eq(full.pad, 1, "padded on a roomy board")
+        assert_true(full.framed, "in a frame")
+        let padless = pause_layout(8, 6)
+        assert_eq(padless.pad, 0, "the same frame without the padding where it fits")
+        assert_eq(len(padless.entries), 2, "and a shorter menu")
+        // A board too narrow for a frame keeps the title and the way out.
+        let tiny = pause_layout(6, 6)
+        assert_false(tiny.framed, "a narrow board loses the frame")
+        assert_eq(tiny.entries[0], "PAUSED", "but not the title")
+        assert_eq(tiny.entries[1], "Enter", "nor the way out")
         let resumed = update(paused, "repeat", 0)
         assert_eq(resumed.status, "playing", "Enter resumes")
         assert_eq(resumed.steps, 0, "without also taking a step")
