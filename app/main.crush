@@ -1,6 +1,6 @@
 // snake-app — the terminal snake, built on screen, rng, gameloop and runner.
 //
-//   snake-app --steps                  one move per line: w/a/s/d, enter goes on, p pauses, q quits
+//   snake-app --steps                  a key per line: enter starts, w/a/s/d move, p pauses, q quits
 //   snake-app --auto 300 --seed 7      the AI plays 300 moves, animated
 //   snake-app --auto 300 --plain --fast   the same, no escapes, no sleeping
 //   snake-app --size 10x10 --wrap --seed 3
@@ -12,7 +12,7 @@ import gameloop { none_source, wasd, arrows, combined }
 import runner { run, line_source }
 
 fn usage() {
-    return "usage: snake-app (--steps | --auto [MOVES]) [options]\n\n  --steps          one move per input line (w/a/s/d, enter repeats, p menu, r restart)\n  --auto [MOVES]   let the AI play MOVES moves (default 300)\n  --seed N         food and board seed (default 42)\n  --size WxH       board size (default 20x12)\n  --speed MS       tick length for --auto (default 120)\n  --wrap           walls wrap instead of ending the game\n  --plain          no escapes: plain boards for pipes and tests\n  --fast           do not sleep between frames (with --auto)\n  -h, --help       this text"
+    return "usage: snake-app (--steps | --auto [MOVES]) [options]\n\n  --steps          one input line per key (enter starts and repeats, w/a/s/d move,\n                   p menu, r restart, q quit)\n  --auto [MOVES]   let the AI play MOVES moves (default 300)\n  --seed N         food and board seed (default 42)\n  --size WxH       board size (default 20x12)\n  --speed MS       tick length for --auto (default 120)\n  --wrap           walls wrap instead of ending the game\n  --plain          no escapes: plain boards for pipes and tests\n  --fast           do not sleep between frames (with --auto)\n  -h, --help       this text"
 }
 
 fn defaults() {
@@ -145,7 +145,9 @@ fn game(board_opts) {
 }
 
 fn game_opts(opts, quiet) {
-    return {"w": opts.w, "h": opts.h, "seed": opts.seed, "wrap": opts.wrap, "tick_ms": opts.speed, "plain": opts.plain, "quiet": quiet, "auto": opts.auto}
+    // A player's game opens on a start screen and waits for a key; an AI game
+    // goes straight at it.
+    return {"w": opts.w, "h": opts.h, "seed": opts.seed, "wrap": opts.wrap, "tick_ms": opts.speed, "plain": opts.plain, "quiet": quiet, "auto": opts.auto, "start": not opts.auto}
 }
 
 fn report(state) {
@@ -188,7 +190,10 @@ fn main() {
         }
         report(result.state)
     } else {
-        let result = run(game(game_opts(opts, false)), {"mode": "steps", "source": line_source(), "key_map": player_keys(), "screen": not opts.plain, "restore": not opts.plain})
+        // draw_first puts the start screen on the board before the first key:
+        // a steps run reads before it draws, so without it the game would open
+        // straight into a move.
+        let result = run(game(game_opts(opts, false)), {"mode": "steps", "source": line_source(), "key_map": player_keys(), "draw_first": true, "screen": not opts.plain, "restore": not opts.plain})
         report(result.state)
     }
 }

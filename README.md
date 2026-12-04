@@ -35,13 +35,14 @@ argument, input is a string, frames are strings, and `crush-run caps` proves it
 | `plain` | `false` | `draw` returns `board_text` instead of an escape diff |
 | `quiet` | `false` | `draw` returns `""` (a host that wants silent runs) |
 | `auto` | `false` | an empty action lets the AI choose (see `update`) |
+| `start` | `false` | a player's game opens on a start screen and waits for a key |
 
 The state is a plain map: `w`, `h`, `wrap`, `auto`, `body` (head first, a list
 of `{x, y}`), `dir`, `want`, `food`, `score`, `alive`, `status`, `eat`, `steps`,
 `r` (the rng stream), `seed`, `games`, `tick_ms`, `start_tick_ms`, `plain`,
 `quiet`, `first_frame`, `last_frame` (the buffer the diff is taken against) and
-`message`. `status` is `"playing"`, `"paused"` or `"over"`. Writing to it is
-how a test puts the food somewhere specific.
+`message`. `status` is `"ready"`, `"playing"`, `"paused"` or `"over"`.
+Writing to it is how a test puts the food somewhere specific.
 
 The snake starts three cells long in the middle, heading right. The food lands
 on a free cell picked by the seeded stream, so a seed reproduces a whole game.
@@ -51,6 +52,8 @@ on a free cell picked by the seeded stream, so a seed reproduces a whole game.
 One move. `action` is `"up"`, `"down"`, `"left"`, `"right"`, `"repeat"` or
 `""`:
 
+- on `"ready"` (a start screen) any action but `"menu"` begins the game, a
+  direction also turns the snake, and the first move comes on the next action;
 - a direction turns the snake, unless it is the reverse of where it is going;
 - `""` in an AI game (`"auto": true`) lets the AI choose; in a player's game it
   means "carry on", which is what Enter does;
@@ -89,24 +92,25 @@ of its own.
 
 ### `pause_layout(w, h)` → `{entries, pad, framed}`
 
-The pause menu's shape for a board of that size: the lines, whether the panel
-is padded and whether it has a frame. It is a plain function so a host can see
-what the menu will say without drawing one; `draw_pause` picks the panel size
-and centres it from this. See "Pause and game over" for the sizes.
+The panel a waiting screen draws, as `{entries, pad, framed}`: the lines,
+whether they are padded inside the frame, and whether there is a frame. They
+are plain functions, so a host can see what a screen will say without drawing
+one, and each picks the biggest shape the board holds rather than clipping it.
+See "The start, pause and game-over screens" for what is on them.
 
 ### `board_text(state)`
 
 The board with no escapes: a box, `@` for the head, `o` for the body, `*` for
-the food, and a status line under the box (`score`, `length`, `steps`, or
-`game over: …`). A paused game draws its menu as a filled box centred over the
-board (see below). The frame is widened when the status is longer than the
-board, so a 6-wide game still shows the whole line. Every row ends with a
-newline, which also means a plain frame flushes.
+the food, and a score line under the box (`score`, `length`, `steps`). A game
+waiting for a key — the start screen, the pause menu, the game over — draws its
+panel as a filled box centred over the board (see below). The frame is widened
+when the score line is longer than the board, so a 6-wide game still shows it
+whole. Every row ends with a newline, which also means a plain frame flushes.
 
 ## The app
 
 ```sh
-snake-app --steps                     # one move per line: w/a/s/d, Enter repeats, q quits
+snake-app --steps                     # a key per line: Enter starts, w/a/s/d move, q quits
 snake-app --auto 300 --seed 7         # the AI plays 300 moves, animated
 snake-app --auto 300 --plain --fast   # the same, no escapes, no sleeping
 snake-app --size 10x10 --wrap --seed 3
@@ -114,7 +118,7 @@ snake-app --size 10x10 --wrap --seed 3
 
 | flag | |
 |---|---|
-| `--steps` | one move per input line; `w`/`a`/`s`/`d` (and `ArrowUp` … by name), Enter repeats, `q`/`Escape` quits, `p` opens the menu |
+| `--steps` | one input line per key: Enter starts the game and repeats a move, `w`/`a`/`s`/`d` (and `ArrowUp` … by name) move, `q`/`Escape` quits, `p` opens the menu |
 | `--auto [MOVES]` | the AI plays, default 300 moves |
 | `--seed N` | the food and the board seed (default 42) |
 | `--size WxH` | the board (default 20x12, between 6x6 and 120x60) |
@@ -132,25 +136,35 @@ app prints the final board and a one-line report. A bad flag exits 2.
 piped AI run costs a few kilobytes. `--steps --plain` writes a board per move,
 which is what the tests check.
 
-### Pause and game over
+### The start, pause and game-over screens
+
+A player's game opens on a start screen and waits for one key: a direction
+begins and turns the snake, Enter begins heading as it is, and `p` does nothing
+until the game is under way. The first move comes on the next key. An AI game
+(`"auto": true`) has nobody to press it and starts at once.
 
 `p` opens a menu (`Enter` resumes, `r` restarts, `q` quits) and a game that ends
-stays on screen with the score and the reason: `Enter` plays again, `r` also
-restarts, `q` quits. Both are the game's own state, drawn like any other frame,
-so nothing exits until the player says so — the runner never sees a special
-case for them. A restart keeps the board and the pace and moves the seed on, so
-it is a new game and not a replay of the lost one.
+stays on screen with the reason: `Enter` plays again, `r` also restarts, `q`
+quits. All three are the game's own state, drawn like any other frame, so
+nothing exits until the player says so — the runner never sees a special case
+for them. A restart keeps the board and the pace and moves the seed on, so it
+is a new game and not a replay of the lost one.
 
-The menu is a filled box centred over the board, not another status line: the
-snake stays visible around it and the score line stays under the board. The
-layout follows the space: a 16x7 panel on a board of at least 16x7, a shorter
-`PAUSED` / `Enter resume` panel on a smaller one, a title and `Enter` on an
-8-wide board, and only a board narrower than eight cells loses the frame. The
-shape is picked, never clipped, so a small board still reads whole.
+Each is a filled box centred over the board, not another status line: the snake
+stays visible around it and the score line stays under the board. The shape is
+picked from what the board holds, biggest first, and never clipped — a padded
+16-wide panel where there is room, the same lines unpadded where the padding
+does not fit, then a shorter panel, then a bare title and `Enter` on a board
+too narrow even for a frame. A wide game-over box also names the cause (`hit
+the wall`, `bit itself`); the step it died at is in the score line, and under
+twelve cells a board gets a one-word cause or just the title.
 
-With `--steps` the input is a line, so the menu is driven by typing the key
-names (`p`, `enter`, `r`, `q`); the key names are the ones a real key source
-will hand over unchanged (crush-ast#636).
+A steps run reads before it draws, so the app asks the runner for
+`draw_first`: the start screen is on the board before the first key arrives.
+
+With `--steps` the input is a line, so these screens are driven by typing the
+key names (`enter`, `w`, `p`, `r`, `q`); the key names are the ones a real key
+source will hand over unchanged (crush-ast#636).
 
 Run it with `crush-run run --time -L src -L ../screen-crush/src … app/main.crush -- --auto …`:
 the app declares `io.write`, `io.read_line`, `time.now_ms` and `time.sleep` as
@@ -178,9 +192,9 @@ so `--time` grants them at run time.
 - **With `--wrap` the AI ignores the shortcut**: its search treats the edges as
   walls, so a wrapped route is never chosen even when it is shorter.
 - No high-score file, no undo, no sound, no colours beyond the eight named ones
-  screen knows, and no resize handling mid-game. The pause menu is a box over
-  the board, but the game-over screen is still a status line under it, and the
-  box has no buttons: it lists keys, it does not take a pointer.
+  screen knows, and no resize handling mid-game. The waiting screens are boxes
+  over the board, but they have no buttons: they list keys, they do not take a
+  pointer.
 
 ## Crush limits this leaned on
 
@@ -197,7 +211,7 @@ so `--time` grants them at run time.
 
 ## Tests
 
-`tests/` is the default suite: 28 tests over the board, the rules, the seeded
+`tests/` is the default suite: 29 tests over the board, the rules, the seeded
 food, the AI, the frames and the menus, inside the default instruction quota. `tests/stress/`
 is the named stress suite (hundreds of AI moves on 10x10, 20x12 and wrapped
 boards); `./run-tests.sh --stress` runs it under a bigger quota. The app is

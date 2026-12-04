@@ -15,19 +15,27 @@ First release: the game itself, and an app built on the three capsules before it
 - A breadth-first AI to the food with a roomier-neighbour fallback when the food
   is walled off; cells are searched as `y * w + x` in flat lists because the
   search runs on every move.
-- Screens: `p` opens a pause menu (`Enter` resumes, `r` restarts, `q` quits)
-  drawn as a filled box centred over the board — the layout shrinks with the
-  board instead of clipping, and only a board narrower than eight cells loses
-  the frame — and a dead snake stays on a game-over status line (`Enter` plays
-  again) instead of exiting. A restart keeps the board and pace, moves the seed
-  on, and counts itself in `games`; an AI game never restarts itself.
+- Screens, each a filled box centred over the board rather than a status line,
+  each shrinking with the board instead of clipping (a padded panel, the same
+  lines unpadded, a shorter panel, then a bare title):
+  - a start screen (`"start": true`, what the app opens on) waits for one key:
+    a direction begins and turns the snake, Enter begins heading as it is, and
+    the first move comes on the next key. An AI game starts by itself.
+  - `p` opens a pause menu (`Enter` resumes, `r` restarts, `q` quits).
+  - a dead snake stays on a game-over box naming the cause where it fits
+    (`Enter` plays again) instead of exiting.
+  A restart keeps the board and pace, moves the seed on, and counts itself in
+  `games`; an AI game never restarts itself.
+- `start_layout`, `pause_layout` and `over_layout` expose each panel's shape for
+  a board, so a host can see what a screen will say without drawing one.
 - Frames: `draw` writes a diff against the previous frame (or plain text, or
   nothing when quiet); `board_text` is the escape-free board with a status line
   that widens the frame rather than clipping itself.
-- **App** (`app/main.crush`): `--steps` (a move per line, Enter repeats, `q` /
-  `Escape` quits, `p` pauses), `--auto [MOVES]`, `--seed`, `--size WxH`,
-  `--speed`, `--wrap`, `--plain` and `--fast`, run through the gameloop runner
-  with the alternate screen restored on every exit; end of input ends the game
-  cleanly and a bad flag exits 2.
-- Tests: 28 in the default suite (inside the default instruction quota) and a
+- **App** (`app/main.crush`): `--steps` (one key per line: Enter starts and
+  repeats, `q` / `Escape` quits, `p` pauses), `--auto [MOVES]`, `--seed`,
+  `--size WxH`, `--speed`, `--wrap`, `--plain` and `--fast`, run through the
+  gameloop runner with the alternate screen restored on every exit; end of
+  input ends the game cleanly and a bad flag exits 2. The runner's
+  `draw_first` puts the start screen up before the first key.
+- Tests: 29 in the default suite (inside the default instruction quota) and a
   named stress suite for the long AI runs.

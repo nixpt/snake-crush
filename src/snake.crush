@@ -16,8 +16,10 @@
 // always makes one move. In an AI game the action is "", and the snake picks
 // its own direction — a player and the AI enter through the same door.
 //
-// `status` is "playing", "paused" or "over". A paused or finished game still
-// runs: it draws its menu and waits for the next action instead of exiting.
+// `status` is "ready", "playing", "paused" or "over". A game asked for a
+// start screen ("start": true) waits on "ready" for one key; a paused or
+// finished game keeps running too: each draws its panel over the board and
+// waits for the next action instead of exiting.
 import rng { stream, choice }
 import screen { buffer, put, text, fill, box, render, render_diff, render_plain, fg, bg, bold, with_style }
 
@@ -113,10 +115,19 @@ pub fn new_game(opts) {
     if has_key(opts, "auto") {
         auto = opts.auto
     }
+    let start = false
+    if has_key(opts, "start") {
+        start = opts.start
+    }
+    // An AI game has nobody to press a key, so only a player's game can wait.
+    let status = "playing"
+    if start and not auto {
+        status = "ready"
+    }
     let mid_y = h / 2
     let mid_x = w / 2
     let body = [cell(mid_x, mid_y), cell(mid_x - 1, mid_y), cell(mid_x - 2, mid_y)]
-    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "status": "playing", "eat": 0, "steps": 0, "r": stream(seed), "seed": seed, "games": 0, "tick_ms": tick_ms, "start_tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": ""}
+    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "status": status, "eat": 0, "steps": 0, "r": stream(seed), "seed": seed, "games": 0, "tick_ms": tick_ms, "start_tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": ""}
     place_food(state)
     return state
 }
@@ -287,10 +298,31 @@ fn turn(state, action) {
     return state
 }
 
+// The start screen: one key begins the game. A direction turns the snake on the
+// way in, Enter (and anything but the menu key) begins heading as it is; an AI
+// game begins by itself.
+fn begin(state, action) {
+    if state.auto {
+        state.status = "playing"
+        return state
+    }
+    if action == "menu" {
+        return state
+    }
+    if action == "restart" {
+        return restart(state)
+    }
+    state.status = "playing"
+    return turn(state, action)
+}
+
 // One move. `action` is a direction name or "": in an AI game ("auto": true)
 // an empty action lets the snake choose, in a player's game it means "straight
 // on", which is what Enter does.
 pub fn update(state, action, dt) {
+    if state.status == "ready" {
+        return begin(state, action)
+    }
     if state.status == "over" {
         if state.auto {
             return state
@@ -373,55 +405,113 @@ fn centred(outer, inner) {
     return (outer - inner) / 2
 }
 
-// The pause menu's layout for a board of w x h: the lines, whether they sit in
-// a frame, and whether the frame pads them. A layout the board cannot hold is
-// skipped for a smaller one, never clipped, so a small board reads whole; only
-// a board narrower than eight cells loses the frame.
-pub fn pause_layout(w, h) {
-    let entries = []
-    let pad = 1
-    let framed = true
-    if w >= 16 and h >= 7 {
-        entries.push("PAUSED")
-        entries.push("")
-        entries.push("Enter resume")
-        entries.push("r restart")
-        entries.push("q quit")
-    } else if w >= 16 and h >= 5 {
-        entries.push("PAUSED")
-        entries.push("")
-        entries.push("Enter resume")
-    } else if w >= 14 and h >= 4 {
-        entries.push("PAUSED")
-        entries.push("Enter resume")
-        pad = 0
-    } else if w >= 8 and h >= 4 {
-        entries.push("PAUSED")
-        entries.push("Enter")
-        pad = 0
-    } else {
-        entries.push("PAUSED")
-        entries.push("Enter")
-        pad = 0
-        framed = false
-    }
-    return {"entries": entries, "pad": pad, "framed": framed}
-}
-
-// The pause menu: a filled box centred over the board, so the snake does not
-// show through it.
-fn draw_pause(frame, state) {
-    let layout = pause_layout(state.w, state.h)
-    let entries = layout.entries
-    let pad = layout.pad
-    let framed = layout.framed
+// The widest line of a panel.
+fn widest_line(entries) {
     let widest = 0
     for i in 0..len(entries) {
         if str.len(entries[i]) > widest {
             widest = str.len(entries[i])
         }
     }
-    let panel_w = widest + 2 * pad
+    return widest
+}
+
+// Whether a panel with these lines, padding and frame fits on a board of w x h.
+fn fits(w, h, entries, pad, framed) {
+    let panel_w = widest_line(entries) + 2 * pad
+    let panel_h = len(entries)
+    if framed {
+        panel_w = panel_w + 2
+        panel_h = panel_h + 2
+    }
+    return panel_w <= w and panel_h <= h
+}
+
+// The biggest of `menus` that fits the board, padded where there is room and
+// framed where there is room. `menus` runs biggest first and its last entry is
+// the board's floor: drawn without a frame, never clipped.
+fn panel_layout(w, h, menus) {
+    for i in 0..len(menus) {
+        let entries = menus[i]
+        if fits(w, h, entries, 1, true) {
+            return {"entries": entries, "pad": 1, "framed": true}
+        }
+        if fits(w, h, entries, 0, true) {
+            return {"entries": entries, "pad": 0, "framed": true}
+        }
+    }
+    return {"entries": menus[len(menus) - 1], "pad": 0, "framed": false}
+}
+
+// The start screen: the title and how to begin. Big boards get a title line of
+// its own, small ones the way in on its own.
+pub fn start_layout(w, h) {
+    let menus = []
+    let wide = ["SNAKE", "", "Enter start"]
+    let mid = ["SNAKE", "Enter start"]
+    let small = ["SNAKE", "Enter"]
+    menus.push(wide)
+    menus.push(mid)
+    menus.push(small)
+    return panel_layout(w, h, menus)
+}
+
+// The pause menu: resume, restart or quit.
+pub fn pause_layout(w, h) {
+    let menus = []
+    let wide = ["PAUSED", "", "Enter resume", "r restart", "q quit"]
+    let mid = ["PAUSED", "Enter resume"]
+    let small = ["PAUSED", "Enter"]
+    menus.push(wide)
+    menus.push(mid)
+    menus.push(small)
+    return panel_layout(w, h, menus)
+}
+
+// The cause without the step count: "hit the wall at 12" becomes "hit the
+// wall", which is what a board has room for; the steps are in the status line.
+fn cause_of(message) {
+    let parts = str.split(message, " at ")
+    return parts[0]
+}
+
+// The same cause in one word, for a board too narrow for a sentence.
+fn short_cause(message) {
+    if str.contains(message, "wall") {
+        return "wall"
+    }
+    if str.contains(message, "itself") {
+        return "itself"
+    }
+    return "full board"
+}
+
+// The game-over screen: the title, why it ended where there is room, and the
+// way to another game.
+pub fn over_layout(w, h, message) {
+    let cause = cause_of(message)
+    let word = short_cause(message)
+    let menus = []
+    let wide = ["GAME OVER", "", cause, "Enter again", "q quit"]
+    let mid = ["GAME OVER", cause, "Enter again"]
+    let short = ["GAME OVER", "Enter again"]
+    let wordy = ["OVER", word, "Enter"]
+    let small = ["OVER", "Enter"]
+    menus.push(wide)
+    menus.push(mid)
+    menus.push(short)
+    menus.push(wordy)
+    menus.push(small)
+    return panel_layout(w, h, menus)
+}
+
+// A menu drawn as a filled box centred over the board, so the snake does not
+// show through it.
+fn draw_panel(frame, state, layout) {
+    let entries = layout.entries
+    let pad = layout.pad
+    let framed = layout.framed
+    let panel_w = widest_line(entries) + 2 * pad
     let panel_h = len(entries)
     if framed {
         panel_w = panel_w + 2
@@ -458,13 +548,11 @@ fn draw_pause(frame, state) {
 }
 
 // The board as a buffer. The body fades from a bright head to a dim tail, the
-// food is a star, and the frame is drawn with the box-drawing border. A paused
-// game gets the menu box on top; the status line stays a score under it.
+// food is a star, and the frame is drawn with the box-drawing border. A screen
+// that is waiting for a key — the start, the pause menu and the game over — is
+// a panel over the board; the status line under it stays a score.
 fn board_buffer(state) {
     let status = "score " + conv.to_str(state.score) + "   length " + conv.to_str(len(state.body)) + "   steps " + conv.to_str(state.steps)
-    if state.status == "over" {
-        status = "game over: " + state.message + "   " + status + "   Enter play again   q quit"
-    }
     // The status sits below the board, so a narrow board still gets room to
     // show it whole instead of clipping it at the border.
     let width = state.w + 2
@@ -487,8 +575,12 @@ fn board_buffer(state) {
         put(frame, part.x + 1, part.y + 1, glyph, style)
     }
     text(frame, 1, state.h + 2, status, with_style([bold(), fg("yellow")]))
-    if state.status == "paused" {
-        draw_pause(frame, state)
+    if state.status == "ready" {
+        draw_panel(frame, state, start_layout(state.w, state.h))
+    } else if state.status == "paused" {
+        draw_panel(frame, state, pause_layout(state.w, state.h))
+    } else if state.status == "over" {
+        draw_panel(frame, state, over_layout(state.w, state.h, state.message))
     }
     return frame
 }

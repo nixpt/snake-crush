@@ -1,4 +1,4 @@
-import snake { new_game, ai_direction, update, board_text, draw, pause_layout }
+import snake { new_game, ai_direction, update, board_text, draw, start_layout, pause_layout, over_layout }
 import screen { render_plain }
 import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_false, assert_contains }
 
@@ -204,6 +204,25 @@ fn register_rules(s) {
         assert_true(chosen.steps == 1, "the AI moved too")
     })
 
+    suite_test(s, "a start screen waits for one key before the first move", || {
+        let ready = game({"w": 6, "h": 6, "seed": 1, "start": true})
+        assert_eq(ready.status, "ready", "the game is waiting")
+        assert_eq(update(ready, "menu", 0).status, "ready", "the menu key does not begin it")
+        let turned = update(ready, "up", 0)
+        assert_eq(turned.status, "playing", "a direction begins it")
+        assert_eq(turned.want.y, 0 - 1, "turning the snake on the way in")
+        assert_eq(turned.steps, 0, "without a move on the spot")
+        assert_eq(update(turned, "", 0).steps, 1, "the next key moves")
+        let enter = update(game({"w": 6, "h": 6, "seed": 1, "start": true}), "", 0)
+        assert_eq(enter.status, "playing", "Enter begins it too")
+        assert_eq(enter.steps, 0, "also without a move")
+        let bot = game({"w": 6, "h": 6, "seed": 1, "start": true, "auto": true})
+        assert_eq(bot.status, "playing", "an AI game has nobody to wait for")
+        let panel = start_layout(20, 12)
+        assert_eq(panel.entries[2], "Enter start", "the panel says how to begin")
+        assert_eq(panel.pad, 1, "with room around it")
+    })
+
     suite_test(s, "the step is fixed: dt does not change the move", || {
         let g = game({"w": 10, "h": 10, "seed": 1, "wrap": true})
         let slow = update(g, "up", 0)
@@ -309,12 +328,17 @@ fn register_render(s) {
         assert_true(len(out) < len(before), "a diff is smaller than a frame")
     })
 
-    suite_test(s, "a dead snake says so in the status line", || {
+    suite_test(s, "a dead snake says so in a box on the board", || {
         let g = game({"w": 10, "h": 10, "seed": 1})
         let dead = moves(g, 5)
-        let rows = lines(board_text(dead))
-        assert_contains(rows[len(rows) - 2], "game over", "the status says game over")
-        assert_contains(rows[len(rows) - 2], "wall", "and which wall")
+        let out = board_text(dead)
+        let rows = lines(out)
+        assert_contains(out, "OVER", "the box says the game is over")
+        assert_contains(out, "wall", "and what killed it")
+        assert_contains(out, "Enter", "with a way into another game")
+        let hud = rows[len(rows) - 2]
+        assert_false(str.contains(hud, "wall"), "the status line is not the reason")
+        assert_contains(hud, "score 0", "it is the score")
     })
 
     suite_test(s, "a narrow board still shows the whole status", || {
@@ -378,7 +402,11 @@ fn register_screens(s) {
         let dead = moves(game({"w": 8, "h": 6, "seed": 1}), 6)
         assert_false(dead.alive, "it hit the wall")
         assert_eq(dead.status, "over", "the game is over, not gone")
-        assert_contains(board_text(dead), "Enter play again", "the screen offers another game")
+        assert_contains(board_text(dead), "OVER", "the box says so")
+        assert_contains(board_text(dead), "Enter", "and offers another game")
+        let panel = over_layout(20, 12, "hit the wall at 7")
+        assert_eq(panel.entries[2], "hit the wall", "the cause, without the step count")
+        assert_eq(panel.pad, 1, "padded on a roomy board")
         let idle = update(dead, "up", 0)
         assert_eq(idle.status, "over", "a direction key does not revive it")
         assert_eq(idle.steps, dead.steps, "and nothing moves")
