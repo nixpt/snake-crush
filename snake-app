@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# snake-app — run the snake table with its host grants in the right place.
+#
+# A missing capability is a fatal VM fault, so the program itself cannot report
+# one: it stops at the first fs call. This launcher is where `--scores` is
+# checked, and it is the only place that can say "add --fs" before that happens.
+#
+#   ./snake-app --time --steps
+#   ./snake-app --time --steps --scores snake-best --fs --fs-root .
+#   ./snake-app --time --auto 300 --seed 7
+#
+# The grant flags (--time, --fs, --fs-root) go to crush-run; everything else
+# goes to the app after `--`, exactly as the raw command does.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+CRUSH_RUN="${CRUSH_RUN:-crush-run}"
+
+grants=("--time")
+app=()
+scores=0
+fs=0
+fs_root="."
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --fs)
+            fs=1
+            shift
+            ;;
+        --fs-root)
+            if [ $# -lt 2 ]; then
+                echo "snake-app: --fs-root needs a directory" >&2
+                exit 2
+            fi
+            fs=1
+            fs_root="$2"
+            shift 2
+            ;;
+        --time)
+            shift
+            ;;
+        --scores)
+            if [ $# -lt 2 ]; then
+                echo "snake-app: --scores needs a file path" >&2
+                exit 2
+            fi
+            scores=1
+            app+=("--scores" "$2")
+            shift 2
+            ;;
+        *)
+            app+=("$1")
+            shift
+            ;;
+    esac
+done
+
+if [ "$scores" -eq 1 ] && [ "$fs" -eq 0 ]; then
+    echo "snake-app: --scores needs the filesystem grant: add --fs (and --fs-root DIR) to the command." >&2
+    exit 2
+fi
+
+# `crush-run` preflights every capability the program can reach, and the score
+# code is reachable even when --scores is off, so a plain run needs the grant
+# too. Pass it quietly; only --scores (the part that actually writes a file)
+# asks the caller to name it.
+grants+=("--fs" "--fs-root" "$fs_root")
+
+# A game runs until the player (or the move count) stops it, not until a
+# one-second script quota: crush-run's defaults stop an AI run after a few
+# hundred moves. Override with MAX_STEPS / MAX_WALL_MS.
+grants+=("--max-steps" "${MAX_STEPS:-unlimited}" "--max-wall-ms" "${MAX_WALL_MS:-unlimited}")
+
+exec "$CRUSH_RUN" run "${grants[@]}" \
+    -L "$ROOT/src" \
+    -L "$ROOT/../screen-crush/src" \
+    -L "$ROOT/../rng-crush/src" \
+    -L "$ROOT/../gameloop-crush/src" \
+    -L "$ROOT/../gameloop-crush/runner/src" \
+    "$ROOT/app/main.crush" -- "${app[@]}"

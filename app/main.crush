@@ -13,7 +13,8 @@ import gameloop { none_source, wasd, arrows, combined }
 import runner { run, line_source }
 
 fn usage() {
-    return "usage: snake-app (--steps | --auto [MOVES]) [options]\n\n  --steps          one input line per key (enter starts and repeats, w/a/s/d move,\n                   p menu, r restart, q quit)\n  --auto [MOVES]   let the AI play MOVES moves (default 300)\n  --seed N         food and board seed (default 42)\n  --size WxH       board size (default 20x12)\n  --speed MS       tick length for --auto (default 120)\n  --wrap           walls wrap instead of ending the game\n  --plain          no escapes: plain boards for pipes and tests\n  --fast           do not sleep between frames (with --auto)\n  --scores PATH    keep the best score in a file (needs --fs at run time)\n  -h, --help       this text"
+    return "usage: snake-app (--steps | --auto [MOVES]) [options]\n\n  --steps          one input line per key (enter starts and repeats, w/a/s/d move,\n                   p menu, r restart, q quit)\n  --auto [MOVES]   let the AI play MOVES moves (default 300)\n  --seed N         food and board seed (default 42)\n  --size WxH       board size (default 20x12)\n  --speed MS       tick length for --auto (default 120)\n  --wrap           walls wrap instead of ending the game\n  --plain          no escapes: plain boards for pipes and tests\n  --fast           do not sleep between frames (with --auto)\n  --scores PATH    keep the best score in a file (needs --fs at run time;
+                   ./snake-app checks that flag for you)\n  -h, --help       this text"
 }
 
 fn defaults() {

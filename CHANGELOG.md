@@ -12,9 +12,14 @@ First release: the game itself, and an app built on the three capsules before it
   a fixed step that ignores `dt`.
 - Seeded food from an rng stream, never on the snake, so a seed reproduces a
   whole game.
-- A breadth-first AI to the food with a roomier-neighbour fallback when the food
-  is walled off; cells are searched as `y * w + x` in flat lists because the
-  search runs on every move.
+- A food-seeking AI: a BFS path to the food is taken only when simulating the
+  walk to the meal leaves the tail reachable from the new head; otherwise the
+  snake follows its tail, and when neither works it takes the move that keeps
+  the most cells reachable. The accepted path is committed to (re-deciding every
+  move abandoned safe routes halfway and looped), and `ai_plan` exposes it;
+  cells are searched as `y * w + x` in flat lists because the search runs on
+  every move. On 10x10 seeds 1, 2 and 3 it reaches length 44, 42 and 42 in 400
+  moves without dying (seed 3 used to trap itself at 24).
 - Screens, each a filled box centred over the board rather than a status line,
   each shrinking with the board instead of clipping (a padded panel, the same
   lines unpadded, a shorter panel, then a bare title):
@@ -43,5 +48,13 @@ First release: the game itself, and an app built on the three capsules before it
   input ends the game cleanly and a bad flag exits 2. `--scores PATH` keeps the
   best score in a file (`fs.exists` / `fs.read` / `fs.write`, optional). The
   runner's `draw_first` puts the start screen up before the first key.
+- **Launcher** (`./snake-app`): adds the include paths and forwards `--time`,
+  `--fs` and `--fs-root` to `crush-run`. A missing capability is a fatal VM
+  fault that the program cannot catch, so the launcher preflights `--scores`:
+  without `--fs` it prints one line naming `--fs` and exits 2 instead of letting
+  the run die at the first `fs` call. The README run lines show `--time`, and
+  `--fs --fs-root` with `--scores`.
 - Tests: 29 in the default suite (inside the default instruction quota) and a
-  named stress suite for the long AI runs.
+  named stress suite for the long AI runs, including the fixed-seed bar (seeds
+  1, 2, 3 on 10x10 reach at least length 38 in 400 moves; they land at 44, 42
+  and 42). The launcher's `--scores` guard is checked by `run-tests.sh`.

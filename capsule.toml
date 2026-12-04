@@ -1,7 +1,7 @@
 [capsule]
 name        = "snake"
 version     = "0.1.0"
-description = "A complete snake: walls or wrap, seeded food, growth, speed-up, a BFS-to-food AI with a roomier-neighbour fallback, and a diff-rendered board (zero capabilities)."
+description = "A complete snake: walls or wrap, seeded food, growth, speed-up, a food-seeking AI that checks the tail is still reachable after the meal and otherwise follows its tail, and a diff-rendered board (zero capabilities)."
 entry       = "src/snake.crush"
 language    = "crush"
 category   = "game"

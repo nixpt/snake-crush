@@ -27,6 +27,19 @@ fn on_body(state, cell) {
 }
 
 fn register(s) {
+    suite_test(s, "the AI reaches length 38 on the fixed 10x10 seeds", || {
+        // The bar is 38, not the 30 the plan asked for: seeds 1, 2 and 3 reach
+        // 44, 42 and 42 lengths in 400 moves, so 38 leaves margin without
+        // hiding a regression. The old greedy AI trapped itself on seed 3.
+        let seeds = [1, 2, 3]
+        for i in 0..len(seeds) {
+            let g = new_game({"w": 10, "h": 10, "seed": seeds[i], "auto": true})
+            let s2 = moves(g, 400)
+            assert_true(s2.alive, "seed " + conv.to_str(seeds[i]) + " is still alive after 400 moves")
+            assert_true(len(s2.body) >= 38, "seed " + conv.to_str(seeds[i]) + " reached length " + conv.to_str(len(s2.body)))
+        }
+    })
+
     suite_test(s, "the AI clears far more than chance on a 10x10 board", || {
         let g = new_game({"w": 10, "h": 10, "seed": 7, "auto": true})
         let s2 = moves(g, 150)

@@ -3,8 +3,9 @@
 #   1. zero-capability audit of the game (src/snake.crush)
 #   2. the default test suite, inside the default instruction quota
 #   3. the app: --steps exits on end of input, --auto plays and reports
-#   4. crush-pkg check for the game, the app, the tests and the stress tests
-#   5. with --stress, the named long AI runs under a bigger quota
+#   4. the launcher: --scores without --fs is one clear line and exit 2
+#   5. crush-pkg check for the game, the app, the tests and the stress tests
+#   6. with --stress, the named long AI runs under a bigger quota
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +15,7 @@ STRESS=0
 if [ "${1:-}" = "--stress" ]; then
     STRESS=1
 fi
-MAX_STEPS="${MAX_STEPS:-50000000}"
+MAX_STEPS="${MAX_STEPS:-150000000}"
 
 for tool in "$CRUSH_RUN" "$CRUSH_PKG"; do
     if ! command -v "$tool" >/dev/null 2>&1; then
@@ -56,6 +57,20 @@ if [ "$KEPT" != "120" ]; then
     exit 1
 fi
 
+echo "-- the launcher plays with --time alone"
+printf 'q\n' | CRUSH_RUN="$CRUSH_RUN" "$ROOT/snake-app" --time --steps --plain | tail -2
+
+echo "-- --scores without --fs is one line and exit 2"
+set +e
+SCORES_OUT="$(CRUSH_RUN="$CRUSH_RUN" "$ROOT/snake-app" --time --steps --scores best </dev/null 2>&1)"
+SCORES_STATUS=$?
+set -e
+if [ "$SCORES_STATUS" -ne 2 ] || ! printf '%s' "$SCORES_OUT" | grep -q "add --fs"; then
+    echo "FAIL: --scores without --fs should print one 'add --fs' line and exit 2 (status $SCORES_STATUS)" >&2
+    echo "$SCORES_OUT" >&2
+    exit 1
+fi
+
 echo "-- a bad flag exits 2"
 set +e
 "${APP_RUN[@]}" "$ROOT/app/main.crush" -- --nope >/dev/null 2>&1
@@ -68,7 +83,7 @@ if [ "$BAD" -ne 2 ]; then
 fi
 
 echo ""
-echo "=== 4. crush-pkg check ==="
+echo "=== 5. crush-pkg check ==="
 (cd "$ROOT" && "$CRUSH_PKG" check)
 (cd "$ROOT/app" && "$CRUSH_PKG" check)
 (cd "$ROOT/tests" && "$CRUSH_PKG" check)
@@ -76,7 +91,7 @@ echo "=== 4. crush-pkg check ==="
 
 if [ "$STRESS" -eq 1 ]; then
     echo ""
-    echo "=== 5. named stress tests (--max-steps $MAX_STEPS) ==="
+    echo "=== 6. named stress tests (--max-steps $MAX_STEPS) ==="
     (cd "$ROOT/tests/stress" && "$CRUSH_PKG" run --max-steps "$MAX_STEPS")
 else
     echo ""

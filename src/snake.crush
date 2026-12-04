@@ -10,7 +10,7 @@
 //   {"w","h","wrap","body":[{"x","y"},…head first],"dir","want",
 //    "food","score","alive","status","eat","steps","r","seed","games",
 //    "tick_ms","start_tick_ms","plain","quiet","last_frame","first_frame",
-//    "message","best","record"}
+//    "message","best","record","plan"}
 //
 // update(state, action, dt) takes an action name ("up", "left", …) or "" and
 // always makes one move. In an AI game the action is "", and the snake picks
@@ -134,7 +134,7 @@ pub fn new_game(opts) {
     let mid_y = h / 2
     let mid_x = w / 2
     let body = [cell(mid_x, mid_y), cell(mid_x - 1, mid_y), cell(mid_x - 2, mid_y)]
-    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "status": status, "best": best, "record": false, "eat": 0, "steps": 0, "r": stream(seed), "seed": seed, "games": 0, "tick_ms": tick_ms, "start_tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": ""}
+    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "status": status, "best": best, "record": false, "eat": 0, "steps": 0, "r": stream(seed), "seed": seed, "games": 0, "tick_ms": tick_ms, "start_tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": "", "plan": []}
     place_food(state)
     return state
 }
@@ -162,115 +162,313 @@ fn place_food(state) {
 
 // --- the AI ----------------------------------------------------------------
 
-// Breadth-first search from the head to the food, over cells the snake does
-// not occupy (the tail is left free: it moves). Returns the first step of the
-// shortest path, or null when the food is walled off.
-//
-// Cells are numbered y * w + x and kept in flat lists rather than a map keyed
-// by strings: the search runs on every AI move, and this is several times
-// cheaper than allocating a map per visited cell.
-fn path_to_food(state) {
-    let head = state.body[0]
+// A cell from its flat index. Cells are numbered y * w + x throughout the AI:
+// the searches run on every move, and flat lists are several times cheaper than
+// a map keyed by strings (see #626).
+fn cell_at(index, w) {
+    return cell(index - (index / w) * w, index / w)
+}
+
+// The shortest path from the head to (tx, ty), as the cells after the head in
+// order, or [] when the cell cannot be reached. The tail counts as free: it
+// moves out of the way before the head arrives.
+fn path_cells(state, tx, ty) {
     let w = state.w
     let h = state.h
     let size = w * h
     let blocked = []
-    let seen = []
-    let step = []
+    let from = []
     for i in 0..size {
         blocked.push(0)
-        seen.push(0)
-        step.push(0 - 1)
+        from.push(0 - 1)
     }
     let keep = len(state.body) - 1
     for i in 0..keep {
         let part = state.body[i]
         blocked[part.y * w + part.x] = 1
     }
-    let moves = dirs()
-    let queue = []
-    for i in 0..len(moves) {
-        let d = moves[i]
-        let nx = head.x + d.x
-        let ny = head.y + d.y
-        if nx >= 0 and nx < w and ny >= 0 and ny < h {
-            let k = ny * w + nx
-            if blocked[k] == 0 and seen[k] == 0 {
-                seen[k] = 1
-                step[k] = i
-                queue.push(k)
-            }
-        }
-    }
-    let target = state.food.y * w + state.food.x
+    let head = state.body[0]
+    let start = head.y * w + head.x
+    let target = ty * w + tx
+    from[start] = start
+    let queue = [start]
     let at = 0
     while at < len(queue) {
         let here = queue[at]
         at = at + 1
         if here == target {
-            return moves[step[here]]
+            return trail(from, start, target, w)
         }
         let x = here - (here / w) * w
         let y = here / w
-        for i in 0..len(moves) {
-            let d = moves[i]
-            let nx = x + d.x
-            let ny = y + d.y
-            if nx >= 0 and nx < w and ny >= 0 and ny < h {
-                let k = ny * w + nx
-                if blocked[k] == 0 and seen[k] == 0 {
-                    seen[k] = 1
-                    step[k] = step[here]
-                    queue.push(k)
-                }
+        if y > 0 {
+            let k = here - w
+            if blocked[k] == 0 and from[k] == 0 - 1 {
+                from[k] = here
+                queue.push(k)
+            }
+        }
+        if y < h - 1 {
+            let k = here + w
+            if blocked[k] == 0 and from[k] == 0 - 1 {
+                from[k] = here
+                queue.push(k)
+            }
+        }
+        if x > 0 {
+            let k = here - 1
+            if blocked[k] == 0 and from[k] == 0 - 1 {
+                from[k] = here
+                queue.push(k)
+            }
+        }
+        if x < w - 1 {
+            let k = here + 1
+            if blocked[k] == 0 and from[k] == 0 - 1 {
+                from[k] = here
+                queue.push(k)
             }
         }
     }
-    return null
+    return []
 }
 
-// How many of a cell's four neighbours are free: the fallback's one-step
-// lookahead, so a cornered snake turns into open space instead of a wall.
-fn open_neighbours(state, x, y) {
-    let moves = dirs()
-    let open = 0
-    for i in 0..len(moves) {
-        let d = moves[i]
-        let nx = x + d.x
-        let ny = y + d.y
-        if in_bounds(state, nx, ny) and not body_has(state, nx, ny) {
-            open = open + 1
+// The cells from `target` back to `start`, walked through the BFS parents and
+// then reversed into move order. The start cell is dropped: it is the head.
+fn trail(from, start, target, w) {
+    let back = []
+    let at = target
+    while at != start {
+        back.push(cell_at(at, w))
+        at = from[at]
+    }
+    let out = []
+    for i in 0..len(back) {
+        out.push(back[len(back) - 1 - i])
+    }
+    return out
+}
+
+// The body after walking `path` from the head, growing when a cell is the food
+// and dropping the tail otherwise. The path is a shortest path, so it never
+// revisits a cell and every intermediate move is safe.
+fn body_after(body, path, food) {
+    // The walk ends on the food, so the snake is one cell longer; the body is
+    // the most recent cells of "the path walked backwards, then the old body".
+    // Building it in one pass keeps a long path from rebuilding the body at
+    // every step.
+    let total = len(body) + 1
+    let next = []
+    for i in 0..len(path) {
+        if len(next) < total {
+            next.push(path[len(path) - 1 - i])
         }
     }
-    return open
+    for i in 0..len(body) {
+        if len(next) < total {
+            next.push(body[i])
+        }
+    }
+    return next
 }
 
-// The direction to move in when the AI is playing: the shortest path to the
-// food when there is one, otherwise the free neighbour with the most room.
-pub fn ai_direction(state) {
-    let path = path_to_food(state)
-    if conv.type_of(path) == "map" {
-        return path
+// How much of the board the head can still reach, and whether its own tail is
+// part of that. Every cell but the tail counts as free: the tail vacates.
+fn room_of(body, w, h) {
+    let size = w * h
+    // One array, three values: 0 free, 1 the snake, 2 already counted. The
+    // search runs on every AI move, so the second array is not worth its
+    // allocations.
+    let garden = []
+    for i in 0..size {
+        garden.push(0)
+    }
+    let keep = len(body) - 1
+    for i in 0..keep {
+        let part = body[i]
+        garden[part.y * w + part.x] = 1
+    }
+    let head = body[0]
+    let tail = body[len(body) - 1]
+    let start = head.y * w + head.x
+    garden[start] = 2
+    let queue = [start]
+    let at = 0
+    let count = 1
+    let reached_tail = 0
+    while at < len(queue) {
+        let here = queue[at]
+        at = at + 1
+        let x = here - (here / w) * w
+        let y = here / w
+        if y > 0 {
+            let k = here - w
+            if garden[k] == 0 {
+                garden[k] = 2
+                count = count + 1
+                if x == tail.x and y - 1 == tail.y {
+                    reached_tail = 1
+                }
+                queue.push(k)
+            }
+        }
+        if y < h - 1 {
+            let k = here + w
+            if garden[k] == 0 {
+                garden[k] = 2
+                count = count + 1
+                if x == tail.x and y + 1 == tail.y {
+                    reached_tail = 1
+                }
+                queue.push(k)
+            }
+        }
+        if x > 0 {
+            let k = here - 1
+            if garden[k] == 0 {
+                garden[k] = 2
+                count = count + 1
+                if x - 1 == tail.x and y == tail.y {
+                    reached_tail = 1
+                }
+                queue.push(k)
+            }
+        }
+        if x < w - 1 {
+            let k = here + 1
+            if garden[k] == 0 {
+                garden[k] = 2
+                count = count + 1
+                if x + 1 == tail.x and y == tail.y {
+                    reached_tail = 1
+                }
+                queue.push(k)
+            }
+        }
+    }
+    return {"count": count, "tail": reached_tail}
+}
+
+fn step_to(head, target) {
+    return cell(target.x - head.x, target.y - head.y)
+}
+
+// The body after one move onto (x, y), growing when that cell is the food.
+fn body_one_step(state, x, y) {
+    let ate = x == state.food.x and y == state.food.y
+    let keep = len(state.body)
+    if not ate {
+        keep = keep - 1
+    }
+    let next = [cell(x, y)]
+    for i in 0..keep {
+        next.push(state.body[i])
+    }
+    return next
+}
+
+// The path the AI wants to follow. Three questions, in order:
+//
+//   1. is there a path to the food that leaves the tail reachable after the
+//      meal (simulate the walk, then flood the board from the new head)? If so,
+//      follow it;
+//   2. otherwise follow the path to the tail: it is about to move, so its path
+//      is the roomiest place to be;
+//   3. otherwise take the move that keeps the most cells reachable — a cornered
+//      snake turns into space instead of into itself.
+//
+// The check in (1) is what keeps the AI from sealing the last pocket behind
+// itself: a path to the food is only worth taking if the snake can still get to
+// its own tail afterwards, which is where the next few moves come from.
+//
+// The check is about the *whole* path, so the plan is followed to its end
+// (`next_plan_step`) instead of being decided again every move. Re-deciding
+// would abandon a safe route as soon as one intermediate position is tight —
+// the snake would walk in, think better of it, and come back out forever.
+pub fn ai_plan(state) {
+    let path = path_cells(state, state.food.x, state.food.y)
+    if len(path) > 0 {
+        let after = body_after(state.body, path, state.food)
+        let room = room_of(after, state.w, state.h)
+        if room.tail == 1 {
+            return path
+        }
+    }
+    let tail = state.body[len(state.body) - 1]
+    let chase = path_cells(state, tail.x, tail.y)
+    if len(chase) > 0 {
+        return chase
     }
     let head = state.body[0]
     let moves = dirs()
-    let best = state.dir
-    let best_open = 0 - 1
+    let best = []
+    let best_room = 0 - 1
     for i in 0..len(moves) {
         let d = moves[i]
         let nx = head.x + d.x
         let ny = head.y + d.y
-        if in_bounds(state, nx, ny) and not body_has(state, nx, ny) {
-            if not reversed(state.dir, d) {
-                let open = open_neighbours(state, nx, ny)
-                if open > best_open {
-                    best_open = open
-                    best = d
+        if in_bounds(state, nx, ny) and not reversed(state.dir, d) {
+            let occupied = body_has(state, nx, ny)
+            let vacates = nx == tail.x and ny == tail.y
+            if not occupied or vacates {
+                let room = room_of(body_one_step(state, nx, ny), state.w, state.h)
+                if room.count > best_room {
+                    best_room = room.count
+                    best = [cell(nx, ny)]
                 }
             }
         }
     }
     return best
+}
+
+// The first step of the direction the AI would take from here, as a cell-like
+// `{x, y}` map. `update` follows a plan instead, but this is the same answer for
+// one move and is what a host asks when it wants a direction.
+pub fn ai_direction(state) {
+    let plan = ai_plan(state)
+    if len(plan) > 0 {
+        return step_to(state.body[0], plan[0])
+    }
+    return state.dir
+}
+
+// The next cell the AI means to enter. An accepted plan is followed to its end:
+// its safety check covered the whole path, so re-deciding every step would only
+// abandon a route that is still safe.
+fn next_plan_step(state) {
+    let head = state.body[0]
+    let plan = []
+    if has_key(state, "plan") {
+        plan = state.plan
+    }
+    if len(plan) > 0 {
+        let first = plan[0]
+        let dx = first.x - head.x
+        let dy = first.y - head.y
+        if dx * dx + dy * dy == 1 {
+            state.want = step_to(head, first)
+            state.plan = drop_first(plan)
+            return state
+        }
+    }
+    state.plan = ai_plan(state)
+    if len(state.plan) > 0 {
+        let first = state.plan[0]
+        state.want = step_to(head, first)
+        state.plan = drop_first(state.plan)
+        return state
+    }
+    state.want = state.dir
+    return state
+}
+
+fn drop_first(cells) {
+    let out = []
+    for i in 1..len(cells) {
+        out.push(cells[i])
+    }
+    return out
 }
 
 // --- the rules -------------------------------------------------------------
@@ -360,7 +558,7 @@ pub fn update(state, action, dt) {
     if action != "" {
         state = turn(state, action)
     } else if state.auto {
-        state.want = ai_direction(state)
+        state = next_plan_step(state)
     }
     state.dir = state.want
     let head = state.body[0]
@@ -642,3 +840,4 @@ pub fn draw(state) {
     state.first_frame = false
     return out
 }
+

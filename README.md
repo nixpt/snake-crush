@@ -42,7 +42,8 @@ The state is a plain map: `w`, `h`, `wrap`, `auto`, `body` (head first, a list
 of `{x, y}`), `dir`, `want`, `food`, `score`, `alive`, `status`, `eat`, `steps`,
 `r` (the rng stream), `seed`, `games`, `tick_ms`, `start_tick_ms`, `plain`,
 `quiet`, `first_frame`, `last_frame` (the buffer the diff is taken against),
-`message`, `best` and `record`. `status` is `"ready"`, `"playing"`, `"paused"`
+`message`, `best`, `record` and `plan` (the AI's accepted path, empty for a
+player's game). `status` is `"ready"`, `"playing"`, `"paused"`
 or `"over"`. Writing to it is how a test puts the food somewhere specific.
 
 The snake starts three cells long in the middle, heading right. The food lands
@@ -71,18 +72,35 @@ unless `wrap` is set; hitting any cell of the body except the tail (which
 vacates) kills it; eating the food scores 10, grows the snake by one, makes the
 pace 3ms quicker down to a floor of 45ms, and places new food.
 
-### `ai_direction(state)` → `{x, y}`
+### `ai_plan(state)` → `[cell, …]`, `ai_direction(state)` → `{x, y}`
 
-A breadth-first search from the head to the food over cells the snake does not
-occupy, returning the first step of the shortest path. When the food is walled
-off it takes the free neighbour with the most free neighbours of its own, so a
-cornered snake turns into space instead of a wall. Cells are numbered
-`y * w + x` and searched through flat lists: the search runs on every move, and
-that is several times cheaper than a map keyed by strings.
+The AI asks three questions, in order:
 
-It is greedy — it does not plan for the room it will need after eating — so a
-long game can still trap itself. That is a snake, not a bug; the stress suite
-measures how far it actually gets.
+1. **a path to the food that leaves room for the tail.** Breadth-first search
+to the food over cells the snake does not occupy (the tail is free: it moves).
+The path is accepted only after simulating the whole walk — growing on the food
+— and flooding the board from the new head: the tail must still be reachable.
+That is what a snake lives on after the meal, and taking a path that seals it
+off is exactly how the old AI bit itself.
+2. **otherwise, follow the tail.** Its path is the roomiest place to be, and it
+is about to move out of the way.
+3. **otherwise, the move that keeps the most reachable space** — a flood fill
+count for each legal move, so a cornered snake turns into space instead of into
+itself.
+
+`ai_plan` returns the whole accepted path (or one cell from the third case);
+`ai_direction` answers with its first step, for a host that wants just a
+direction. `update` follows the plan to its end: the safety check covered the
+whole walk, so deciding again every move would abandon a safe route the moment
+one intermediate position is tight, and the snake would walk in, think better
+of it, and come back out forever. Cells are numbered `y * w + x` and searched
+through flat lists: this runs on every move, and flat lists are several times
+cheaper than maps keyed by strings.
+
+The AI is strong, not perfect: if the body closes a loop around the food the
+loop cannot be opened from inside, so the snake circles it and stops growing
+while staying alive. The stress suite sets the bar it has to clear (see
+[Tests](#tests)).
 
 ### `draw(state)` → string
 
@@ -111,12 +129,25 @@ whole. Every row ends with a newline, which also means a plain frame flushes.
 ## The app
 
 ```sh
-snake-app --steps                     # a key per line: Enter starts, w/a/s/d move, q quits
-snake-app --steps --scores snake-best # the same, keeping the best score in a file
-snake-app --auto 300 --seed 7         # the AI plays 300 moves, animated
-snake-app --auto 300 --plain --fast   # the same, no escapes, no sleeping
-snake-app --size 10x10 --wrap --seed 3
+./snake-app --time --steps                        # a key per line: Enter starts, w/a/s/d move, q quits
+./snake-app --time --steps --scores snake-best --fs --fs-root .   # keep the best score in a file
+./snake-app --time --auto 300 --seed 7            # the AI plays 300 moves, animated
+./snake-app --time --auto 300 --plain --fast      # the same, no escapes, no sleeping
+./snake-app --time --size 10x10 --wrap --seed 3 --auto 200
 ```
+
+`./snake-app` is a thin launcher: it adds the `-L` include paths, always grants
+`--time`, lifts the step and wall-clock quotas (a game runs until the player
+stops it; `MAX_STEPS` / `MAX_WALL_MS` override), and forwards `--fs` /
+`--fs-root` to `crush-run`. That preflights every capability the program can
+reach, and the score code is reachable even when `--scores` is off, so the
+launcher grants `--fs` quietly for a plain run. `--scores` is the part that actually writes a file, so it asks for
+the grant by name: without `--fs` it prints one line —
+`--scores needs the filesystem grant: add --fs (and --fs-root DIR) to the
+command.` — and exits 2, instead of letting the run die at the first `fs` call
+(a missing capability is a fatal VM fault the program cannot catch). The raw
+command below still works; there the runner refuses before anything runs and
+names the missing `--fs` grant itself.
 
 | flag | |
 |---|---|
@@ -133,7 +164,8 @@ snake-app --size 10x10 --wrap --seed 3
 The app runs the game through the gameloop runner: it enters the alternate
 screen, writes one diff per frame, and restores the screen and the cursor when
 the game ends or the input ends. End of input leaves the table cleanly and the
-app prints the final board and a one-line report. A bad flag exits 2.
+app prints the final board and a one-line report. A bad flag exits 2, and
+`--scores` without `--fs` exits 2 from the launcher with the one-line guard.
 
 `--auto --plain` writes one board at the end instead of a frame per move, so a
 piped AI run costs a few kilobytes. `--steps --plain` writes a board per move,
@@ -174,14 +206,16 @@ With `--steps` the input is a line, so these screens are driven by typing the
 key names (`enter`, `w`, `p`, `r`, `q`); the key names are the ones a real key
 source will hand over unchanged (crush-ast#636).
 
-Run it with `crush-run run --time -L src -L ../screen-crush/src … app/main.crush -- --auto …`:
-the app declares `io.write`, `io.read_line`, `time.now_ms` and `time.sleep` as
+Run it with `./snake-app --time --auto 300`, or the same command it runs:
+`crush-run run --time -L src -L ../screen-crush/src … app/main.crush -- --auto …`.
+The app declares `io.write`, `io.read_line`, `time.now_ms` and `time.sleep` as
 optional capabilities (the runner's default hooks name the clock and the sleep),
 so `--time` grants them at run time. The score file makes the app declare
 `fs.exists`, `fs.read` and `fs.write` too, and a run is refused before it runs
 without them: add `--fs --fs-root <dir>` (score paths resolve inside that root;
-without `--scores` nothing is written). The game library itself is unaffected —
-it never names a filesystem capability.
+without `--scores` nothing is written). The launcher checks that pairing for
+you; the game library itself is unaffected — it never names a filesystem
+capability.
 
 ## High scores
 
@@ -195,11 +229,13 @@ The app owns the file. `--scores PATH` reads one integer from it before the
 game (a missing file, a directory or junk means `0`) and writes the best back
 when the table closes; the file the app writes is always the higher of the two,
 so an existing score is never lowered. AI games (`--auto`) neither read nor
-write it. Two runs against the same file:
+write it. The score file needs the `fs` grant: `./snake-app ... --scores best
+--fs --fs-root .` checks that flag first, and a raw `crush-run` without `--fs`
+is refused by the runner before anything runs. Two runs against the same file:
 
 ```sh
 printf '120\n' > best
-snake-app --steps --plain --scores best --size 20x12   # the box shows best 120
+./snake-app --time --steps --plain --scores best --fs --fs-root . --size 20x12   # the box shows best 120
 ```
 
 ## What this is not
@@ -217,9 +253,10 @@ snake-app --steps --plain --scores best --size 20x12   # the box shows best 120
   frame (cursor moves, no trailing newline) can sit in the buffer while
   `time.sleep` runs. Run animated games with `crush run -L <src dirs>`; plain
   frames end in a newline and flush.
-- **The AI does not plan for space.** BFS to the food with a one-step lookahead
-  fallback is strong early and can trap itself late; there is no Hamiltonian
-  cycle or flood-fill planning.
+- **The AI is not perfect.** It checks that the tail stays reachable after a
+  meal, follows its tail when the food path is unsafe, and keeps the roomiest
+  move when neither works — but it has no Hamiltonian cycle, so a loop closed
+  around the food ends its growth (it stays alive, circling).
 - **With `--wrap` the AI ignores the shortcut**: its search treats the edges as
   walls, so a wrapped route is never chosen even when it is shorter.
 - One high score, not a table: the file is a single integer, because the
@@ -244,11 +281,17 @@ snake-app --steps --plain --scores best --size 20x12   # the box shows best 120
 ## Tests
 
 `tests/` is the default suite: 29 tests over the board, the rules, the seeded
-food, the AI, the frames and the menus, inside the default instruction quota. `tests/stress/`
+food, the AI, the frames and the menus, inside the default instruction quota
+(985k of the 1M steps — the AI does two searches per move). `tests/stress/`
 is the named stress suite (hundreds of AI moves on 10x10, 20x12 and wrapped
-boards); `./run-tests.sh --stress` runs it under a bigger quota. The app is
-smoke-tested by `run-tests.sh`: `--steps` on closed input, `--auto --plain
---fast`, and a bad flag exiting 2.
+boards); `./run-tests.sh --stress` runs it under a bigger quota (150M steps).
+It holds the fixed-seed length bar the plan asked for: **on 10x10, seeds 1, 2
+and 3 reach at least length 38 after 400 moves without dying**. The bar is 38
+rather than 30 because those seeds land at 44, 42 and 42 — it has margin and
+still catches a regression; before the tail check, seed 3 trapped itself at 24.
+The app is smoke-tested by `run-tests.sh`: `--steps` on closed input, `--auto
+--plain --fast`, a bad flag exiting 2, and `--scores` without `--fs` printing
+the one-line guard and exiting 2.
 
 `crush-pkg check` passes for the game (`capabilities used:` empty), the app, the
 tests and the stress tests.
