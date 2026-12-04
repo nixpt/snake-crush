@@ -16,11 +16,13 @@ path = ".."
 
 [[dependencies]]
 name = "screen"
-path = "../../screen-crush"
+git = "https://github.com/nixpt/screen-crush"
+tag = "v0.1.0"
 
 [[dependencies]]
 name = "rng"
-path = "../../rng-crush"
+git = "https://github.com/nixpt/rng-crush"
+tag = "v0.1.0"
 
 [[dependencies]]
 name = "gameloop"
