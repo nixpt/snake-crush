@@ -1,0 +1,379 @@
+// snake — a complete snake game on the game helpers.
+//
+// The rules, the AI and the drawing live here; the loop, the input and the
+// clock come from gameloop and its runner (see app/). Nothing in this file
+// needs a host capability: the board is a map, the food comes from rng, and
+// the frame is built with screen.
+//
+// A state is a plain map:
+//
+//   {"w","h","wrap","body":[{"x","y"},…head first],"dir","want",
+//    "food","score","alive","eat","steps","r","tick_ms","plain","quiet",
+//    "last_frame","first_frame","message"}
+//
+// update(state, action, dt) takes an action name ("up", "left", …) or "" and
+// always makes one move. In an AI game the action is "", and the snake picks
+// its own direction — a player and the AI enter through the same door.
+import rng { stream, choice }
+import screen { buffer, put, text, box, render, render_diff, render_plain, fg, bold, with_style }
+
+// --- helpers ---------------------------------------------------------------
+
+fn dirs() {
+    return [{"x": 0, "y": 0 - 1, "name": "up"}, {"x": 0, "y": 1, "name": "down"}, {"x": 1, "y": 0, "name": "right"}, {"x": 0 - 1, "y": 0, "name": "left"}]
+}
+
+fn cell(x, y) {
+    return {"x": x, "y": y}
+}
+
+fn key_of(x, y) {
+    return conv.to_str(x) + "," + conv.to_str(y)
+}
+
+fn same(a, b) {
+    return a.x == b.x and a.y == b.y
+}
+
+fn has_key(map, key) {
+    return collections.includes(collections.keys(map), key) == 1
+}
+
+fn mod(value, base) {
+    let out = value % base
+    if out < 0 {
+        out = out + base
+    }
+    return out
+}
+
+fn dir_for(action) {
+    let all = dirs()
+    for i in 0..len(all) {
+        if all[i].name == action {
+            return all[i]
+        }
+    }
+    return null
+}
+
+fn reversed(a, b) {
+    return a.x + b.x == 0 and a.y + b.y == 0
+}
+
+fn body_has(state, x, y) {
+    for i in 0..len(state.body) {
+        if state.body[i].x == x and state.body[i].y == y {
+            return true
+        }
+    }
+    return false
+}
+
+fn in_bounds(state, x, y) {
+    return x >= 0 and y >= 0 and x < state.w and y < state.h
+}
+
+// --- the board -------------------------------------------------------------
+
+pub fn new_game(opts) {
+    let w = 20
+    let h = 12
+    let wrap = false
+    let seed = 42
+    let tick_ms = 120
+    let plain = false
+    let quiet = false
+    if has_key(opts, "w") {
+        w = opts.w
+    }
+    if has_key(opts, "h") {
+        h = opts.h
+    }
+    if has_key(opts, "wrap") {
+        wrap = opts.wrap
+    }
+    if has_key(opts, "seed") {
+        seed = opts.seed
+    }
+    if has_key(opts, "tick_ms") {
+        tick_ms = opts.tick_ms
+    }
+    if has_key(opts, "plain") {
+        plain = opts.plain
+    }
+    if has_key(opts, "quiet") {
+        quiet = opts.quiet
+    }
+    let auto = false
+    if has_key(opts, "auto") {
+        auto = opts.auto
+    }
+    let mid_y = h / 2
+    let mid_x = w / 2
+    let body = [cell(mid_x, mid_y), cell(mid_x - 1, mid_y), cell(mid_x - 2, mid_y)]
+    let state = {"w": w, "h": h, "wrap": wrap, "auto": auto, "body": body, "dir": {"x": 1, "y": 0}, "want": {"x": 1, "y": 0}, "food": cell(0, 0), "score": 0, "alive": true, "eat": 0, "steps": 0, "r": stream(seed), "tick_ms": tick_ms, "plain": plain, "quiet": quiet, "first_frame": true, "last_frame": buffer(1, 1, " "), "message": ""}
+    place_food(state)
+    return state
+}
+
+fn place_food(state) {
+    let free = []
+    for y in 0..state.h {
+        for x in 0..state.w {
+            if not body_has(state, x, y) {
+                free.push(cell(x, y))
+            }
+        }
+    }
+    if len(free) == 0 {
+        state.food = cell(0 - 1, 0 - 1)
+        state.alive = false
+        state.message = "the board is full"
+        return state
+    }
+    let picked = choice(state.r, free)
+    state.r = picked.r
+    state.food = picked.value
+    return state
+}
+
+// --- the AI ----------------------------------------------------------------
+
+// Breadth-first search from the head to the food, over cells the snake does
+// not occupy (the tail is left free: it moves). Returns the first step of the
+// shortest path, or null when the food is walled off.
+//
+// Cells are numbered y * w + x and kept in flat lists rather than a map keyed
+// by strings: the search runs on every AI move, and this is several times
+// cheaper than allocating a map per visited cell.
+fn path_to_food(state) {
+    let head = state.body[0]
+    let w = state.w
+    let h = state.h
+    let size = w * h
+    let blocked = []
+    let seen = []
+    let step = []
+    for i in 0..size {
+        blocked.push(0)
+        seen.push(0)
+        step.push(0 - 1)
+    }
+    let keep = len(state.body) - 1
+    for i in 0..keep {
+        let part = state.body[i]
+        blocked[part.y * w + part.x] = 1
+    }
+    let moves = dirs()
+    let queue = []
+    for i in 0..len(moves) {
+        let d = moves[i]
+        let nx = head.x + d.x
+        let ny = head.y + d.y
+        if nx >= 0 and nx < w and ny >= 0 and ny < h {
+            let k = ny * w + nx
+            if blocked[k] == 0 and seen[k] == 0 {
+                seen[k] = 1
+                step[k] = i
+                queue.push(k)
+            }
+        }
+    }
+    let target = state.food.y * w + state.food.x
+    let at = 0
+    while at < len(queue) {
+        let here = queue[at]
+        at = at + 1
+        if here == target {
+            return moves[step[here]]
+        }
+        let x = here - (here / w) * w
+        let y = here / w
+        for i in 0..len(moves) {
+            let d = moves[i]
+            let nx = x + d.x
+            let ny = y + d.y
+            if nx >= 0 and nx < w and ny >= 0 and ny < h {
+                let k = ny * w + nx
+                if blocked[k] == 0 and seen[k] == 0 {
+                    seen[k] = 1
+                    step[k] = step[here]
+                    queue.push(k)
+                }
+            }
+        }
+    }
+    return null
+}
+
+// How many of a cell's four neighbours are free: the fallback's one-step
+// lookahead, so a cornered snake turns into open space instead of a wall.
+fn open_neighbours(state, x, y) {
+    let moves = dirs()
+    let open = 0
+    for i in 0..len(moves) {
+        let d = moves[i]
+        let nx = x + d.x
+        let ny = y + d.y
+        if in_bounds(state, nx, ny) and not body_has(state, nx, ny) {
+            open = open + 1
+        }
+    }
+    return open
+}
+
+// The direction to move in when the AI is playing: the shortest path to the
+// food when there is one, otherwise the free neighbour with the most room.
+pub fn ai_direction(state) {
+    let path = path_to_food(state)
+    if conv.type_of(path) == "map" {
+        return path
+    }
+    let head = state.body[0]
+    let moves = dirs()
+    let best = state.dir
+    let best_open = 0 - 1
+    for i in 0..len(moves) {
+        let d = moves[i]
+        let nx = head.x + d.x
+        let ny = head.y + d.y
+        if in_bounds(state, nx, ny) and not body_has(state, nx, ny) {
+            if not reversed(state.dir, d) {
+                let open = open_neighbours(state, nx, ny)
+                if open > best_open {
+                    best_open = open
+                    best = d
+                }
+            }
+        }
+    }
+    return best
+}
+
+// --- the rules -------------------------------------------------------------
+
+fn turn(state, action) {
+    let d = dir_for(action)
+    if conv.type_of(d) == "map" {
+        if not reversed(state.dir, d) {
+            state.want = d
+        }
+    }
+    return state
+}
+
+// One move. `action` is a direction name or "": in an AI game ("auto": true)
+// an empty action lets the snake choose, in a player's game it means "straight
+// on", which is what Enter does.
+pub fn update(state, action, dt) {
+    if not state.alive {
+        return state
+    }
+    if action != "" {
+        state = turn(state, action)
+    } else if state.auto {
+        state.want = ai_direction(state)
+    }
+    state.dir = state.want
+    let head = state.body[0]
+    let nx = head.x + state.dir.x
+    let ny = head.y + state.dir.y
+    if state.wrap {
+        nx = mod(nx, state.w)
+        ny = mod(ny, state.h)
+    } else if not in_bounds(state, nx, ny) {
+        state.alive = false
+        state.message = "hit the wall at " + conv.to_str(state.steps)
+        return state
+    }
+    let ate = nx == state.food.x and ny == state.food.y
+    // The tail vacates its cell on a normal move, so the head may follow it.
+    let keep = len(state.body)
+    if not ate {
+        keep = keep - 1
+    }
+    let bit = false
+    for i in 0..keep {
+        if state.body[i].x == nx and state.body[i].y == ny {
+            bit = true
+        }
+    }
+    if bit {
+        state.alive = false
+        state.message = "bit itself at " + conv.to_str(state.steps)
+        return state
+    }
+    let next = [cell(nx, ny)]
+    for i in 0..keep {
+        next.push(state.body[i])
+    }
+    state.body = next
+    state.steps = state.steps + 1
+    if ate {
+        state.score = state.score + 10
+        state.eat = state.eat + 1
+        state.tick_ms = state.tick_ms - 3
+        if state.tick_ms < 45 {
+            state.tick_ms = 45
+        }
+        place_food(state)
+    }
+    return state
+}
+
+// --- rendering -------------------------------------------------------------
+
+// The board as a buffer. The body fades from a bright head to a dim tail, the
+// food is a star, and the frame is drawn with the box-drawing border.
+fn board_buffer(state) {
+    let status = "score " + conv.to_str(state.score) + "   length " + conv.to_str(len(state.body)) + "   steps " + conv.to_str(state.steps)
+    if not state.alive {
+        status = "game over: " + state.message + "   " + status
+    }
+    // The status sits below the board, so a narrow board still gets room to
+    // show it whole instead of clipping it at the border.
+    let width = state.w + 2
+    if str.len(status) + 2 > width {
+        width = str.len(status) + 2
+    }
+    let frame = buffer(width, state.h + 3, " ")
+    box(frame, 0, 0, state.w + 2, state.h + 2, fg("bright_black"))
+    if state.food.x >= 0 {
+        put(frame, state.food.x + 1, state.food.y + 1, "*", with_style([bold(), fg("bright_red")]))
+    }
+    for i in 0..len(state.body) {
+        let part = state.body[i]
+        let glyph = "o"
+        let style = fg("green")
+        if i == 0 {
+            glyph = "@"
+            style = with_style([bold(), fg("bright_green")])
+        }
+        put(frame, part.x + 1, part.y + 1, glyph, style)
+    }
+    text(frame, 1, state.h + 2, status, with_style([bold(), fg("yellow")]))
+    return frame
+}
+
+// Text only, no escapes: for pipes and for tests.
+pub fn board_text(state) {
+    return render_plain(board_buffer(state))
+}
+
+// The frame the runner writes (named draw because screen has a render of its
+// own). In animated mode this is a diff against the previous frame (kept in the
+// state); in plain mode it is board_text().
+pub fn draw(state) {
+    if state.quiet {
+        return ""
+    }
+    if state.plain {
+        return board_text(state)
+    }
+    let frame = board_buffer(state)
+    let out = render_diff(state.last_frame, frame)
+    state.last_frame = frame
+    state.first_frame = false
+    return out
+}

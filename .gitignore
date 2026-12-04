@@ -1,0 +1,6 @@
+target/
+tests/target/
+tests/stress/target/
+app/target/
+*.casm
+*.cvm1

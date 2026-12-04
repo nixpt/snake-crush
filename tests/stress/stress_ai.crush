@@ -1,0 +1,74 @@
+// Named stress tests for snake-crush. Each of these plays hundreds of AI moves,
+// so they run under a bigger instruction quota than the default suite:
+//
+//   ./run-tests.sh --stress
+//
+// The default suite (tests/test_snake.crush) stays inside the default quota;
+// these prove the AI on boards the size of the real game.
+import snake { new_game, update, board_text }
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_false }
+
+fn moves(state, count) {
+    let s = state
+    for i in 0..count {
+        s = update(s, "", 0)
+    }
+    return s
+}
+
+fn on_body(state, cell) {
+    for i in 0..len(state.body) {
+        let part = state.body[i]
+        if part.x == cell.x and part.y == cell.y {
+            return true
+        }
+    }
+    return false
+}
+
+fn register(s) {
+    suite_test(s, "the AI clears far more than chance on a 10x10 board", || {
+        let g = new_game({"w": 10, "h": 10, "seed": 7, "auto": true})
+        let s2 = moves(g, 150)
+        assert_true(s2.alive, "it survived 150 moves")
+        assert_true(s2.score >= 100, "and ate at least ten foods (score " + conv.to_str(s2.score) + ")")
+        assert_false(on_body(s2, s2.food), "with the food still on a free cell")
+    })
+
+    suite_test(s, "the AI survives the first sixty moves on every seed", || {
+        for seed in 1..6 {
+            let g = new_game({"w": 10, "h": 10, "seed": seed, "auto": true})
+            let s2 = moves(g, 60)
+            assert_true(s2.alive, "seed " + conv.to_str(seed) + " is still alive after 60 moves")
+        }
+    })
+
+    suite_test(s, "the default 20x12 board holds a long game", || {
+        let g = new_game({"seed": 3, "auto": true})
+        let s2 = moves(g, 300)
+        assert_true(s2.alive, "300 moves on the default board")
+        assert_true(s2.score >= 200, "and a real score (score " + conv.to_str(s2.score) + ")")
+    })
+
+    suite_test(s, "the food never lands under the snake", || {
+        let g = new_game({"w": 8, "h": 8, "seed": 2, "wrap": true, "auto": true})
+        let s2 = moves(g, 80)
+        assert_true(s2.alive, "the AI survived the run")
+        assert_true(s2.score > 0, "and ate something")
+        assert_false(on_body(s2, s2.food), "the last food is in a free cell")
+    })
+
+    suite_test(s, "the same seed plays the same long game", || {
+        let a = moves(new_game({"w": 10, "h": 10, "seed": 9, "auto": true}), 60)
+        let b = moves(new_game({"w": 10, "h": 10, "seed": 9, "auto": true}), 60)
+        assert_eq(board_text(a), board_text(b), "same board")
+        assert_eq(a.score, b.score, "same score")
+        assert_eq(len(a.body), len(b.body), "same length")
+    })
+}
+
+fn main() {
+    let s = suite_new("stressed src/snake.crush", "tests/stress/stress_ai.crush")
+    register(s)
+    suite_run(s, "text", "")
+}

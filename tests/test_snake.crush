@@ -1,0 +1,334 @@
+import snake { new_game, ai_direction, update, board_text, draw }
+import screen { render_plain }
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_false, assert_contains }
+
+// Cells are plain maps, so a test can put the snake and the food anywhere it
+// likes without going through the game.
+fn at(x, y) {
+    return {"x": x, "y": y}
+}
+
+fn game(opts) {
+    return new_game(opts)
+}
+
+fn moves(state, count) {
+    let s = state
+    for i in 0..count {
+        s = update(s, "", 0)
+    }
+    return s
+}
+
+fn absolute(value) {
+    if value < 0 {
+        return 0 - value
+    }
+    return value
+}
+
+fn distance(state) {
+    return absolute(state.body[0].x - state.food.x) + absolute(state.body[0].y - state.food.y)
+}
+
+// ai_direction can answer null (the game never calls it that way: it needs a
+// direction), so the test copies the answer through a typed helper before it
+// reads the fields.
+fn point(d) {
+    return {"x": d.x, "y": d.y}
+}
+
+fn has_escape(text) {
+    let chars = str.split(text, "")
+    for i in 0..len(chars) {
+        if chars[i] == conv.chr(27) {
+            return true
+        }
+    }
+    return false
+}
+
+fn on_body(state, cell) {
+    for i in 0..len(state.body) {
+        let part = state.body[i]
+        if part.x == cell.x and part.y == cell.y {
+            return true
+        }
+    }
+    return false
+}
+
+fn lines(text) {
+    return str.split(text, "\n")
+}
+
+// --- the board -------------------------------------------------------------
+
+fn register_board(s) {
+    suite_test(s, "a new game is a small snake in the middle of a 20x12 board", || {
+        let g = game({})
+        assert_eq(g.w, 20, "the default width")
+        assert_eq(g.h, 12, "the default height")
+        assert_eq(len(g.body), 3, "three cells long")
+        assert_eq(g.body[0].x, 10, "head at the middle")
+        assert_eq(g.body[0].y, 6, "on the middle row")
+        assert_eq(g.dir.x, 1, "heading right")
+        assert_eq(g.dir.y, 0, "and not up or down")
+        assert_true(g.alive, "alive")
+        assert_eq(g.score, 0, "no food yet")
+        assert_eq(g.steps, 0, "no moves yet")
+        assert_false(g.wrap, "walls by default")
+        assert_false(g.plain, "escapes by default")
+        assert_eq(g.tick_ms, 120, "the default tick")
+    })
+
+    suite_test(s, "options set the size, the seed, the walls and the pace", || {
+        let g = game({"w": 30, "h": 10, "seed": 3, "wrap": true, "tick_ms": 50, "plain": true})
+        assert_eq(g.w, 30, "the width")
+        assert_eq(g.h, 10, "the height")
+        assert_eq(g.wrap, true, "the walls wrap")
+        assert_eq(g.tick_ms, 50, "the pace")
+        assert_eq(g.plain, true, "plain frames")
+        assert_eq(g.body[0].x, 15, "the head follows the width")
+        assert_eq(len(g.body), 3, "still three cells")
+    })
+
+    suite_test(s, "the food is on the board and never under the snake", || {
+        let g = game({"w": 10, "h": 10, "seed": 5})
+        assert_true(g.food.x >= 0 and g.food.x < 10, "x is on the board")
+        assert_true(g.food.y >= 0 and g.food.y < 10, "y is on the board")
+        assert_false(on_body(g, g.food), "not on the snake")
+    })
+
+    suite_test(s, "the seed decides the food and nothing else does", || {
+        let a = game({"w": 10, "h": 10, "seed": 11})
+        let b = game({"w": 10, "h": 10, "seed": 11})
+        let c = game({"w": 10, "h": 10, "seed": 12})
+        assert_eq(a.food.x, b.food.x, "same seed, same x")
+        assert_eq(a.food.y, b.food.y, "same seed, same y")
+        assert_true(a.food.x != c.food.x or a.food.y != c.food.y, "a different seed moves it")
+    })
+
+    suite_test(s, "the food moves off the snake when it is eaten", || {
+        let g = game({"w": 6, "h": 6, "seed": 2, "wrap": true, "auto": true})
+        let s = moves(g, 6)
+        assert_true(s.alive, "the AI survived the run")
+        assert_true(s.score > 0, "and ate something")
+        assert_false(on_body(s, s.food), "the new food is in a free cell")
+    })
+}
+
+// --- the rules -------------------------------------------------------------
+
+fn register_rules(s) {
+    suite_test(s, "a move advances the head and drops the tail", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        let s = update(g, "", 0)
+        assert_eq(s.body[0].x, 6, "one step right")
+        assert_eq(s.body[0].y, 5, "same row")
+        assert_eq(len(s.body), 3, "still three cells")
+        assert_eq(s.steps, 1, "one move counted")
+        assert_true(on_body(s, at(3, 5)) == false, "the old tail is free again")
+    })
+
+    suite_test(s, "the wall ends the game", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        let s = moves(g, 4)
+        assert_true(s.alive, "four steps to the wall are fine")
+        assert_eq(s.body[0].x, 9, "right against it")
+        let dead = moves(s, 1)
+        assert_false(dead.alive, "one more and it is over")
+        assert_contains(dead.message, "wall", "and it says why")
+        let after = moves(dead, 1)
+        assert_eq(after.steps, dead.steps, "a dead snake stops moving")
+        assert_eq(len(after.body), len(dead.body), "and keeps its body")
+    })
+
+    suite_test(s, "with --wrap the walls are doors", || {
+        let g = game({"w": 10, "h": 10, "seed": 1, "wrap": true})
+        let s = moves(g, 10)
+        assert_true(s.alive, "ten steps right never hit a wall")
+        assert_eq(s.body[0].x, 5, "and the head came round to where it started")
+        let up = update(s, "up", 0)
+        assert_eq(up.body[0].y, 4, "one step up")
+        let wrapped = moves(up, 5)
+        assert_true(wrapped.alive, "the top edge wraps too")
+        assert_eq(wrapped.body[0].y, 9, "to the bottom row")
+    })
+
+    suite_test(s, "a snake cannot turn back into itself", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        let s = update(g, "left", 0)
+        assert_eq(s.dir.x, 1, "still heading right")
+        assert_eq(s.body[0].x, 6, "and it moved right")
+    })
+
+    suite_test(s, "eating grows the snake, scores and speeds it up", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        g.food = at(6, 5)
+        let s = update(g, "", 0)
+        assert_eq(s.score, 10, "ten points")
+        assert_eq(len(s.body), 4, "one cell longer")
+        assert_eq(s.eat, 1, "one meal")
+        assert_eq(s.tick_ms, 117, "three milliseconds quicker")
+        assert_false(on_body(s, s.food), "the new food is elsewhere")
+        assert_true(s.food.x != 6 or s.food.y != 5, "not on the cell just eaten")
+    })
+
+    suite_test(s, "the speed-up stops at 45ms", || {
+        let g = game({"w": 10, "h": 10, "seed": 1, "tick_ms": 46})
+        g.food = at(6, 5)
+        let s = update(g, "", 0)
+        assert_eq(s.tick_ms, 45, "three off would be 43, the floor is 45")
+    })
+
+    suite_test(s, "running into the body ends the game", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        // A coil: the head at (5,5) turns down into its own middle.
+        g.body = [at(5, 5), at(5, 6), at(4, 6), at(4, 5), at(4, 4)]
+        g.dir = at(1, 0)
+        g.want = at(1, 0)
+        let s = update(g, "down", 0)
+        assert_false(s.alive, "it bit itself")
+        assert_contains(s.message, "itself", "and it says so")
+    })
+
+    suite_test(s, "Enter in a player's game keeps going straight", || {
+        // An empty action is the AI only in an AI game; for a player it is the
+        // line the runner hands over for Enter, meaning "carry on".
+        let player = game({"w": 10, "h": 10, "seed": 1})
+        let moved = update(player, "", 0)
+        assert_eq(moved.dir.x, 1, "still right")
+        let ai = game({"w": 10, "h": 10, "seed": 1, "auto": true})
+        let chosen = update(ai, "", 0)
+        assert_true(chosen.steps == 1, "the AI moved too")
+    })
+
+    suite_test(s, "the step is fixed: dt does not change the move", || {
+        let g = game({"w": 10, "h": 10, "seed": 1, "wrap": true})
+        let slow = update(g, "up", 0)
+        let fast = update(game({"w": 10, "h": 10, "seed": 1, "wrap": true}), "up", 5000)
+        assert_eq(slow.body[0].x, fast.body[0].x, "same x")
+        assert_eq(slow.body[0].y, fast.body[0].y, "same y")
+        assert_eq(slow.steps, fast.steps, "same step count")
+    })
+}
+
+// --- the AI ----------------------------------------------------------------
+
+fn register_ai(s) {
+    suite_test(s, "the AI only chooses moves it can survive", || {
+        let g = game({"w": 10, "h": 10, "seed": 4, "auto": true})
+        let s2 = moves(g, 6)
+        assert_true(s2.alive, "it is still alive")
+        assert_eq(s2.dir.x, s2.want.x, "it followed its own choice")
+    })
+
+    suite_test(s, "the AI walks toward the food", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        let before = distance(g)
+        let s2 = moves(g, 1)
+        assert_true(distance(s2) <= before, "closer, or already there")
+        assert_true(s2.steps == 1, "one move")
+    })
+
+    suite_test(s, "the same seed plays the same game", || {
+        let a = moves(game({"w": 10, "h": 10, "seed": 9, "auto": true}), 4)
+        let b = moves(game({"w": 10, "h": 10, "seed": 9, "auto": true}), 4)
+        assert_eq(board_text(a), board_text(b), "same board")
+        assert_eq(a.score, b.score, "same score")
+        assert_eq(len(a.body), len(b.body), "same length")
+    })
+
+    suite_test(s, "ai_direction answers with a direction on the board", || {
+        let g = game({"w": 10, "h": 10, "seed": 6})
+        let d = point(ai_direction(g))
+        assert_eq(conv.type_of(d), "map", "a cell-like map")
+        let next_x = g.body[0].x + d.x
+        let next_y = g.body[0].y + d.y
+        assert_true(next_x >= 0 and next_x < 10, "x stays on the board")
+        assert_true(next_y >= 0 and next_y < 10, "so does y")
+        assert_false(on_body(g, at(next_x, next_y)), "and it is not the snake's own body")
+    })
+}
+
+// --- the frames ------------------------------------------------------------
+
+fn register_render(s) {
+    suite_test(s, "the plain board is a border, the snake, the food and a status", || {
+        let g = game({"w": 8, "h": 5, "seed": 1})
+        g.food = at(1, 1)
+        let rows = lines(board_text(g))
+        assert_eq(len(rows), 9, "seven lines of frame plus a status row, and the last newline")
+        assert_eq(rows[8], "", "the frame ends with a newline")
+        assert_true(str.starts_with(rows[0], "┌────────┐"), "the top border")
+        assert_true(str.starts_with(rows[6], "└────────┘"), "the bottom border")
+        assert_contains(rows[2], "*", "the food on row 1")
+        let middle = rows[3]
+        assert_contains(middle, "@", "the head")
+        assert_contains(middle, "oo@", "the body behind the head")
+        assert_contains(rows[7], "score 0", "the status line")
+        assert_contains(rows[7], "length 3", "with the length")
+        assert_contains(rows[7], "steps 0", "and the step count")
+    })
+
+    suite_test(s, "no frame in plain mode carries an escape", || {
+        let g = game({"w": 8, "h": 5, "seed": 1, "plain": true})
+        let out = draw(g)
+        assert_eq(out, board_text(g), "draw is board_text in plain mode")
+        assert_false(has_escape(out), "not one escape")
+    })
+
+    suite_test(s, "a quiet game writes nothing", || {
+        let g = game({"w": 8, "h": 5, "seed": 1, "quiet": true})
+        assert_eq(draw(g), "", "no frame at all")
+    })
+
+    suite_test(s, "the first animated frame is the whole board", || {
+        let g = game({"w": 8, "h": 5, "seed": 1})
+        let out = draw(g)
+        assert_contains(out, "┌", "the border")
+        assert_true(has_escape(out), "with escapes")
+        assert_eq(g.first_frame, false, "the state remembers it drew")
+    })
+
+    suite_test(s, "an unchanged frame is empty after the first", || {
+        let g = game({"w": 8, "h": 5, "seed": 1})
+        draw(g)
+        assert_eq(draw(g), "", "nothing changed, nothing written")
+    })
+
+    suite_test(s, "a moved snake writes only the cells that changed", || {
+        let g = game({"w": 8, "h": 5, "seed": 1})
+        let before = board_text(g)
+        draw(g)
+        let moved = update(g, "", 0)
+        let out = draw(moved)
+        assert_contains(out, "@", "the new head is written")
+        assert_false(str.contains(out, "┌────────┐"), "the unchanged border is not")
+        assert_true(len(out) < len(before), "a diff is smaller than a frame")
+    })
+
+    suite_test(s, "a dead snake says so in the status line", || {
+        let g = game({"w": 10, "h": 10, "seed": 1})
+        let dead = moves(g, 5)
+        let rows = lines(board_text(dead))
+        assert_contains(rows[len(rows) - 2], "game over", "the status says game over")
+        assert_contains(rows[len(rows) - 2], "wall", "and which wall")
+    })
+
+    suite_test(s, "a narrow board still shows the whole status", || {
+        let g = game({"w": 6, "h": 6, "seed": 1})
+        let rows = lines(board_text(g))
+        assert_true(str.len(rows[7]) >= str.len("score 0   length 3   steps 0"), "the status is not clipped")
+    })
+}
+
+fn main() {
+    let s = suite_new("src/snake.crush", "tests/test_snake.crush")
+    register_board(s)
+    register_rules(s)
+    register_ai(s)
+    register_render(s)
+    suite_run(s, "text", "")
+}

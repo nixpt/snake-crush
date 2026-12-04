@@ -1,0 +1,23 @@
+[capsule]
+name        = "snake-tests"
+version     = "0.1.0"
+description = "Test package for snake-crush: the board, the rules, the seeded food, the BFS AI and the diff frames."
+entry       = "test_snake.crush"
+language    = "crush"
+category    = "dev-tool"
+
+[capabilities]
+required = []
+
+[[dependencies]]
+name = "snake"
+path = ".."
+
+[[dependencies]]
+name = "screen"
+path = "../../screen-crush"
+
+[[dependencies]]
+name = "crush_test"
+git  = "https://github.com/nixpt/crush-test"
+tag  = "v0.1.1"

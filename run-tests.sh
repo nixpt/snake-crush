@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# snake-crush checks:
+#   1. zero-capability audit of the game (src/snake.crush)
+#   2. the default test suite, inside the default instruction quota
+#   3. the app: --steps exits on end of input, --auto plays and reports
+#   4. crush-pkg check for the game, the app, the tests and the stress tests
+#   5. with --stress, the named long AI runs under a bigger quota
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+CRUSH_RUN="${CRUSH_RUN:-crush-run}"
+CRUSH_PKG="${CRUSH_PKG:-crush-pkg}"
+STRESS=0
+if [ "${1:-}" = "--stress" ]; then
+    STRESS=1
+fi
+MAX_STEPS="${MAX_STEPS:-50000000}"
+
+for tool in "$CRUSH_RUN" "$CRUSH_PKG"; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "FAIL: $tool is not on PATH (override with CRUSH_RUN / CRUSH_PKG)" >&2
+        exit 1
+    fi
+done
+
+INC=(-L "$ROOT/src" -L "$ROOT/../screen-crush/src" -L "$ROOT/../rng-crush/src" -L "$ROOT/../gameloop-crush/src" -L "$ROOT/../gameloop-crush/runner/src")
+
+echo "=== 1. zero-capability audit: src/snake.crush ==="
+CAPS="$("$CRUSH_RUN" caps -L "$ROOT/../screen-crush/src" -L "$ROOT/../rng-crush/src" "$ROOT/src/snake.crush")"
+echo "$CAPS"
+if ! echo "$CAPS" | grep -q "needs no grants"; then
+    echo "FAIL: the game must require zero capabilities" >&2
+    exit 1
+fi
+
+echo ""
+echo "=== 2. default suite (crush-pkg run, default quota) ==="
+(cd "$ROOT/tests" && "$CRUSH_PKG" run)
+
+echo ""
+echo "=== 3. the app ==="
+echo "-- --steps with no input"
+"$CRUSH_RUN" run --time "${INC[@]}" "$ROOT/app/main.crush" -- --steps --plain </dev/null | tail -3
+echo "-- --auto 20 --plain --fast"
+"$CRUSH_RUN" run --time "${INC[@]}" "$ROOT/app/main.crush" -- --auto 20 --plain --fast --seed 7 --size 10x10 | tail -3
+echo "-- a bad flag exits 2"
+set +e
+"$CRUSH_RUN" run --time "${INC[@]}" "$ROOT/app/main.crush" -- --nope >/dev/null 2>&1
+BAD=$?
+set -e
+if [ "$BAD" -ne 2 ]; then
+    echo "FAIL: a bad flag should exit 2, got $BAD" >&2
+    exit 1
+fi
+
+echo ""
+echo "=== 4. crush-pkg check ==="
+(cd "$ROOT" && "$CRUSH_PKG" check)
+(cd "$ROOT/app" && "$CRUSH_PKG" check)
+(cd "$ROOT/tests" && "$CRUSH_PKG" check)
+(cd "$ROOT/tests/stress" && "$CRUSH_PKG" check)
+
+if [ "$STRESS" -eq 1 ]; then
+    echo ""
+    echo "=== 5. named stress tests (--max-steps $MAX_STEPS) ==="
+    (cd "$ROOT/tests/stress" && "$CRUSH_PKG" run --max-steps "$MAX_STEPS")
+else
+    echo ""
+    echo "(skipping the named stress tests; ./run-tests.sh --stress runs them)"
+fi
+
+echo ""
+echo "SNAKE-CRUSH CHECKS PASSED."

@@ -1,0 +1,23 @@
+[capsule]
+name        = "snake-stress"
+version     = "0.1.0"
+description = "The long AI runs for snake-crush: hundreds of moves on boards the size of the real game. Named stress tests: ./run-tests.sh --stress."
+entry       = "stress_ai.crush"
+language    = "crush"
+category    = "dev-tool"
+
+[capabilities]
+required = []
+
+[[dependencies]]
+name = "snake"
+path = "../.."
+
+[[dependencies]]
+name = "screen"
+path = "../../../screen-crush"
+
+[[dependencies]]
+name = "crush_test"
+git  = "https://github.com/nixpt/crush-test"
+tag  = "v0.1.1"

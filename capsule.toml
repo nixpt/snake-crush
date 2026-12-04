@@ -1,0 +1,19 @@
+[capsule]
+name        = "snake"
+version     = "0.1.0"
+description = "A complete snake: walls or wrap, seeded food, growth, speed-up, a BFS-to-food AI with a roomier-neighbour fallback, and a diff-rendered board (zero capabilities)."
+entry       = "src/snake.crush"
+language    = "crush"
+category   = "game"
+
+[capabilities]
+required = []
+optional = []
+
+[[dependencies]]
+name = "screen"
+path = "../screen-crush"
+
+[[dependencies]]
+name = "rng"
+path = "../rng-crush"
