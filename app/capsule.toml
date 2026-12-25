@@ -31,3 +31,4 @@ path = "../../gameloop-crush"
 [[dependencies]]
 name = "runner"
 path = "../../gameloop-crush/runner"
+caps = ["time.now_ms", "time.sleep"]
